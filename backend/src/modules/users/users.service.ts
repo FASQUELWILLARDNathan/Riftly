@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma";
+import { publicTeam } from "../../lib/team-logos";
 import { revokeUserSessions } from "../auth/auth.service";
 
 export async function getProfile(userId: string) {
@@ -25,10 +26,13 @@ export async function getProfile(userId: string) {
 
   return {
     ...user,
-    favoriteTeams: favorites.map((f) => ({
+    favoriteTeams: favorites.map((f) => publicTeam({
       pageid: f.team.pageid,
       name: f.team.name,
       logourl: f.team.logourl,
+      logodarkurl: f.team.logodarkurl,
+      textlesslogourl: f.team.textlesslogourl,
+      textlesslogodarkurl: f.team.textlesslogodarkurl,
     })),
     predictionStats: {
       total: predictions.length,

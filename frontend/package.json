@@ -16,6 +16,7 @@
     "pinia": "^3.0.4"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "typescript": "^7.0.2"
   },
   "allowScripts": {

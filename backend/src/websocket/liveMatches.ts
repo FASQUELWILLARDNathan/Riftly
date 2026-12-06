@@ -2,6 +2,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { Server } from "http";
 import { Client } from "pg";
 import { env } from "../config/env";
+import { invalidateCatalogue } from "../modules/esports/esports.repository";
 
 /**
  * Relais temps réel pour le site : on écoute le MÊME canal PostgreSQL
@@ -45,6 +46,7 @@ export function attachLiveMatchesWebSocket(server: Server) {
 
       pgClient.on("notification", (msg) => {
         if (!msg.payload) return;
+        invalidateCatalogue();
         try {
           const data = JSON.parse(msg.payload);
           broadcast({ type: "match_update", data });

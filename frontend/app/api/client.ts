@@ -1,8 +1,6 @@
-// État module-level, volontairement PAS en useState(). Ça ne pose
-// problème que si un jour un appel api.* est fait en top-level d'un
-// <script setup> (donc exécuté côté SSR) — actuellement aucun ne l'est,
-// tous passent par onMounted/interaction utilisateur. Si ça change,
-// migrer csrfToken vers useState() pour éviter un partage entre requêtes.
+import type { Votes } from "./esports";
+
+// Les appels de session et les mutations utilisent ce client uniquement dans le navigateur.
 let apiUrl: string | null = null;
 let apiOrigin: string | null = null;
 const legacyAuthKey = ["lol", "-esports-auth-token"].join("");
@@ -52,6 +50,10 @@ export function assetUrl(url: string | null): string | null {
   if (!url || !url.startsWith("/")) return url;
   if (!apiOrigin) throw new Error("Client API non initialisé");
   return `${apiOrigin}${url}`;
+}
+
+export function proxiedAssetUrl(url: string | null | undefined): string | null {
+  return url?.startsWith("/api/assets/") ? assetUrl(url) : null;
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -128,6 +130,7 @@ export const api = {
     detail: (pageid: string) => request<{ data: any }>(`/players/${pageid}`),
   },
   predictions: {
+    community: (matchId: string) => request<{ data: Votes }>(`/predictions/${encodeURIComponent(matchId)}/community`),
     get: (matchId: string) => request<{ data: any }>(`/predictions/${encodeURIComponent(matchId)}`),
     myVote: (matchId: string) => request<{ data: { predictedWinner: 1 | 2 } | null }>(`/predictions/vote/${encodeURIComponent(matchId)}`),
     vote: (matchId: string, predictedWinner: 1 | 2) =>
@@ -157,6 +160,8 @@ export const api = {
     },
   },
   users: {
+    addFavorite: (teamId: number) => request("/users/me/favorites", { method: "POST", body: JSON.stringify({ teamId }) }),
+    removeFavorite: (teamId: number) => request<void>(`/users/me/favorites/${teamId}`, { method: "DELETE" }),
     me: () => request<{ data: any }>(`/users/me`),
     updateProfile: (data: { username?: string; email?: string }) =>
       request<{ data: any }>(`/users/me`, { method: "PATCH", body: JSON.stringify(data) }),

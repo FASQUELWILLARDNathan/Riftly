@@ -7,7 +7,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model Match {
   pageid             BigInt
   pagename           String?
@@ -50,6 +49,45 @@ model Match {
   webPredictions     WebPrediction[]
 
   @@map("matches")
+}
+
+model EsportsSchedule {
+  matchObjectId String    @id @map("match_objectname")
+  source        String
+  externalId    String    @map("external_id")
+  fixtureId     String?   @map("fixture_id")
+  startsAt      DateTime? @map("starts_at") @db.Timestamptz(6)
+  datePrecision String    @map("date_precision")
+  status        String?
+  observedAt    DateTime  @map("observed_at") @db.Timestamptz(6)
+
+  @@unique([source, externalId])
+  @@map("esports_schedule")
+}
+
+model EsportsStanding {
+  league     String
+  season     Int
+  split      String   @default("")
+  phase      String   @default("")
+  source     String
+  rows       Json
+  observedAt DateTime @map("observed_at") @db.Timestamptz(6)
+
+  @@id([league, season, split, phase])
+  @@map("esports_standings")
+}
+
+model EsportsForecast {
+  matchObjectId String   @map("match_objectname")
+  version       String
+  capturedAt    DateTime @map("captured_at") @db.Timestamptz(6)
+  scheduledAt   DateTime @map("scheduled_at") @db.Timestamptz(6)
+  payload       Json
+
+  @@id([matchObjectId, version, capturedAt])
+  @@index([capturedAt])
+  @@map("esports_forecasts")
 }
 
 model Team {
@@ -107,6 +145,7 @@ model Player {
   pageidteam     Int?
   team           Team?     @relation(fields: [pageidteam], references: [pageid], onDelete: Cascade, onUpdate: NoAction, map: "fk_pageidteam")
 
+  @@index([pageidteam])
   @@map("players")
 }
 

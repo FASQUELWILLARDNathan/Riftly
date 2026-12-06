@@ -1,6 +1,7 @@
 import { prisma } from "../../lib/prisma";
-import { extractTeamNames } from "../../lib/region";
-import { getHeadToHead, getRecentForm } from "../matches/matches.service";
+import { matchContext } from "../esports/calendar.service";
+import { catalogue, resolveFixture } from "../esports/esports.repository";
+import { legacyProbability, ratingsFor } from "../esports/forecast";
 
 export interface PredictionReason {
   type: "positive" | "negative";
@@ -9,8 +10,8 @@ export interface PredictionReason {
 
 export interface PredictionResult {
   favoredTeam: string;
-  confidence: number; // 0-100, probabilité estimée de victoire de favoredTeam
-  reasons: Record<string, PredictionReason[]>; // par équipe
+  confidence: number;
+  reasons: Record<string, PredictionReason[]>;
 }
 
 export interface UserVoteBreakdown {
@@ -21,258 +22,88 @@ export interface UserVoteBreakdown {
   teamBPercent: number | null;
 }
 
-/** Winrate d'une équipe sur l'année civile en cours (tous les matchs terminés). */
-async function getSeasonHeadToHead(
-  teamA: string,
-  teamB: string,
-  excludeObjectname?: string
-) {
-  const currentYear = new Date().getFullYear();
-
-  const conditions = [
-    `match2opponents::text ILIKE $1`,
-    `match2opponents::text ILIKE $2`,
-    `pagename LIKE $3`,
-    `game ILIKE 'leagueoflegends'`,
-  ];
-
-  const params: unknown[] = [
-    `%${teamA}%`,
-    `%${teamB}%`,
-    `%/${currentYear}/%`,
-  ];
-
-  if (excludeObjectname) {
-    conditions.push(`objectname != $4`);
-    params.push(excludeObjectname);
-  }
-
-  const rows = await prisma.$queryRawUnsafe<{ objectname: string }[]>(
-    `SELECT objectname
-     FROM matches
-     WHERE ${conditions.join(" AND ")}
-     ORDER BY date DESC
-     LIMIT 200`,
-    ...params
-  );
-
-  const matches = await prisma.match.findMany({
-    where: {
-      objectname: {
-        in: rows.map((r) => r.objectname),
-      },
-    },
-  });
-
-  let winsA = 0;
-  let winsB = 0;
-  let total = 0;
-
-  for (const m of matches) {
-    const opponents = Array.isArray(m.match2opponents)
-      ? m.match2opponents
-      : JSON.parse(m.match2opponents as string);
-
-    const a = opponents.find((op: any) => op.name === teamA);
-    const b = opponents.find((op: any) => op.name === teamB);
-
-    // Le match ne concerne pas exactement ces deux équipes
-    if (!a || !b) continue;
-
-    const scoreA = Number(a.score);
-    const scoreB = Number(b.score);
-
-    // Match pas encore joué
-    if (
-      Number.isNaN(scoreA) ||
-      Number.isNaN(scoreB) ||
-      scoreA < 0 ||
-      scoreB < 0
-    ) {
-      continue;
-    }
-
-    total++;
-
-    if (scoreA > scoreB) {
-      winsA++;
-    } else if (scoreB > scoreA) {
-      winsB++;
-    }
-  }
-
-  return {
-    winsA,
-    winsB,
-    total,
-    winrateA: total > 0 ? winsA / total : 0.5,
-    winrateB: total > 0 ? winsB / total : 0.5,
-  };
-}
-
-/**
- * Système d'analyse statistique. Combine quatre signaux, pondérés et
- * expliqués : forme récente (10 derniers matchs), confrontations directes,
- * winrate de la saison en cours, et dynamique (série en cours).
- * La saison en cours sert surtout de filet de sécurité quand une équipe
- * a trop peu de matchs récents pour que la forme seule soit fiable.
- */
 export async function predictMatch(objectname: string): Promise<PredictionResult | null> {
-  const match = await prisma.match.findFirst({
-    where: {
-      objectname,
-      game: { equals: "leagueoflegends", mode: "insensitive" },
-    },
-  });
-  if (!match) return null;
-
-  const [teamA, teamB] = extractTeamNames(match.match2opponents);
-  if (!teamA || !teamB) return null;
-
-  const [formA, formB, h2h, seasonH2H] = await Promise.all([
-    getRecentForm(teamA, objectname, 10),
-    getRecentForm(teamB, objectname, 10),
-    getHeadToHead(teamA, teamB, objectname, 10),
-    getSeasonHeadToHead(teamA, teamB, objectname),
-  ]);
-
-  const seasonA = {
-    wins: seasonH2H.winsA,
-    total: seasonH2H.total,
-    winrate: seasonH2H.winrateA,
-  };
-  const seasonB = {
-    wins: seasonH2H.winsB,
-    total: seasonH2H.total,
-    winrate: seasonH2H.winrateB,
-  };
-
-  const winrate = (form: Awaited<ReturnType<typeof getRecentForm>>) =>
-    form.length ? form.filter((m) => m.result === "win").length / form.length : 0.5;
-
-  const currentStreak = (form: Awaited<ReturnType<typeof getRecentForm>>) => {
-    if (!form.length) return 0;
-    const first = form[0].result;
-    let streak = 0;
-    for (const m of form) {
-      if (m.result !== first) break;
-      streak += 1;
+  const data = await catalogue();
+  const match = resolveFixture(data, objectname);
+  if (!match || match.opponentOrder.some((key) => !key)) return null;
+  const probability = Math.round(100 * legacyProbability(match, ratingsFor(data), new Date()));
+  const side = probability >= 50 ? 0 : 1;
+  const { form, headToHead } = matchContext(data, match);
+  const reasons = Object.fromEntries(match.opponents.map((team, index) => {
+    const entries: PredictionReason[] = [];
+    for (const [label, matches] of [["Dernières séries", form[index]], ["Confrontations directes", headToHead]] as const) {
+      const evaluated = matches.filter((entry) => entry.winner !== null);
+      if (!evaluated.length) continue;
+      const wins = evaluated.filter((entry) => entry.opponentOrder[entry.winner!] === team.key).length;
+      entries.push({ type: wins >= evaluated.length / 2 ? "positive" : "negative", label: `${label} · ${wins}/${evaluated.length} victoires` });
     }
-    return first === "win" ? streak : -streak;
-  };
-
-  const wrA = winrate(formA);
-  const wrB = winrate(formB);
-
-  const h2hWinsA = h2h.filter((m) =>
-    (m.teams as string[])[0] === teamA
-      ? m.winner === "1"
-      : m.winner === "2"
-  ).length;
-
-  const h2hTotal = h2h.length;
-  const h2hRateA = h2hTotal ? h2hWinsA / h2hTotal : 0.5;
-
-  const streakA = currentStreak(formA);
-  const streakB = currentStreak(formB);
-
-  const streakScoreA = Math.max(-1, Math.min(1, streakA / 5));
-  const streakScoreB = Math.max(-1, Math.min(1, streakB / 5));
-
-  // La saison en cours est la donnée principale
-  const scoreA =
-    seasonA.winrate * 0.60 +
-    wrA * 0.20 +
-    h2hRateA * 0.10 +
-    ((streakScoreA + 1) / 2) * 0.10;
-
-  const scoreB =
-    seasonB.winrate * 0.60 +
-    wrB * 0.20 +
-    (1 - h2hRateA) * 0.10 +
-    ((streakScoreB + 1) / 2) * 0.10;
-
-  const total = scoreA + scoreB || 1;
-
-  const confidenceA = Math.round((scoreA / total) * 100);
-  const confidenceB = 100 - confidenceA;
-
-  const favoredTeam = confidenceA >= 50 ? teamA : teamB;
-  const confidence = confidenceA >= 50 ? confidenceA : 100 - confidenceA;
-
-  const reasons: Record<string, PredictionReason[]> = {
-    [teamA]: buildReasons(formA, wrA, streakA, h2hRateA, h2hTotal, seasonA),
-    [teamB]: buildReasons(formB, wrB, streakB, 1 - h2hRateA, h2hTotal, seasonB),
-  };
-
-  return { favoredTeam, confidence, reasons };
+    return [team.name, entries];
+  }));
+  return { favoredTeam: match.opponents[side].name, confidence: side === 0 ? probability : 100 - probability, reasons };
 }
 
-function buildReasons(
-  form: Awaited<ReturnType<typeof getRecentForm>>,
-  winrate: number,
-  streak: number,
-  h2hRate: number,
-  h2hTotal: number,
-  season: { wins: number; total: number; winrate: number }
-): PredictionReason[] {
-  const reasons: PredictionReason[] = [];
-  const wins = form.filter((m) => m.result === "win").length;
-
-  if (form.length > 0) {
-    reasons.push({
-      type: wins >= form.length / 2 ? "positive" : "negative",
-      label: `${wins} victoires sur les ${form.length} derniers matchs`,
-    });
+export async function voteAliases(objectname: string) {
+  const data = await catalogue();
+  const orientations = new Map<string, boolean>([[objectname, false]]);
+  const canonical = data.aliases.get(objectname);
+  const match = resolveFixture(data, objectname);
+  if (!canonical || !match || match.opponentOrder.some((key) => !key)) return { canonicalId: objectname, orientations };
+  for (const member of data.members.get(canonical.id) ?? []) {
+    if (member.id === objectname) continue;
+    const [a, b] = member.opponentOrder;
+    const [first, second] = match.opponentOrder;
+    if (a === first && b === second) orientations.set(member.id, false);
+    if (a === second && b === first) orientations.set(member.id, true);
   }
-
-  if (streak >= 3) {
-    reasons.push({ type: "positive", label: `Série de ${streak} victoires consécutives` });
-  } else if (streak <= -3) {
-    reasons.push({ type: "negative", label: `Série de ${-streak} défaites consécutives` });
-  }
-
-  if (h2hTotal > 0) {
-    reasons.push({
-      type: h2hRate >= 0.5 ? "positive" : "negative",
-      label: `${Math.round(h2hRate * 100)}% de victoires dans les confrontations directes (${h2hTotal} matchs)`,
-    });
-  }
-
-  if (season.total > 0) {
-    reasons.push({
-      type: season.winrate >= 0.5 ? "positive" : "negative",
-      label: `${season.wins} victoires sur ${season.total} matchs cette saison (${Math.round(season.winrate * 100)}%)`,
-    });
-  }
-
-  if (winrate < 0.4) {
-    reasons.push({ type: "negative", label: "Difficulté récente à retrouver la victoire" });
-  }
-
-  return reasons;
+  return { canonicalId: orientations.has(canonical.id) ? canonical.id : objectname, orientations };
 }
 
-/** Répartition des pronostics des utilisateurs du site pour un match donné. */
-export async function getUserVoteBreakdown(objectname: string): Promise<UserVoteBreakdown | null> {
+export async function previousVote(userId: string, orientations: Map<string, boolean>) {
+  return prisma.webPrediction.findFirst({
+    where: { userId, matchObjectId: { in: [...orientations.keys()] } },
+    select: { matchObjectId: true, predictedWinner: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+}
+
+export function orientVote(choice: number, reversed: boolean | undefined) {
+  return reversed && (choice === 1 || choice === 2) ? 3 - choice : choice;
+}
+
+function voteShares(teamAVotes: number, teamBVotes: number): UserVoteBreakdown {
+  const totalVotes = teamAVotes + teamBVotes;
+  const teamAPercent = totalVotes ? Math.round((teamAVotes / totalVotes) * 100) : null;
+  return { totalVotes, teamAVotes, teamBVotes, teamAPercent, teamBPercent: teamAPercent === null ? null : 100 - teamAPercent };
+}
+
+export async function getUserVoteBreakdown(objectname: string, includeAliases = false): Promise<UserVoteBreakdown | null> {
   const match = await prisma.match.findFirst({
-    where: {
-      objectname,
-      game: { equals: "leagueoflegends", mode: "insensitive" },
-    },
+    where: { objectname, game: { equals: "leagueoflegends", mode: "insensitive" } },
+    select: { objectname: true },
   });
   if (!match) return null;
-
-  const votes = await prisma.webPrediction.findMany({ where: { matchObjectId: objectname } });
-  const teamAVotes = votes.filter((v) => v.predictedWinner === 1).length;
-  const teamBVotes = votes.filter((v) => v.predictedWinner === 2).length;
-  const totalVotes = teamAVotes + teamBVotes;
-
-  return {
-    totalVotes,
-    teamAVotes,
-    teamBVotes,
-    teamAPercent: totalVotes > 0 ? Math.round((teamAVotes / totalVotes) * 100) : null,
-    teamBPercent: totalVotes > 0 ? Math.round((teamBVotes / totalVotes) * 100) : null,
-  };
+  const orientations = includeAliases ? (await voteAliases(objectname)).orientations : null;
+  if (orientations && orientations.size > 1) {
+    const votes = await prisma.webPrediction.findMany({
+      where: { matchObjectId: { in: [...orientations.keys()] } },
+      select: { userId: true, predictedWinner: true, matchObjectId: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    const users = new Set<string>();
+    let first = 0;
+    let second = 0;
+    for (const vote of votes) {
+      if (users.has(vote.userId)) continue;
+      users.add(vote.userId);
+      const choice = orientVote(vote.predictedWinner, orientations.get(vote.matchObjectId));
+      if (choice === 1) first++;
+      if (choice === 2) second++;
+    }
+    return voteShares(first, second);
+  }
+  const votes = await prisma.webPrediction.groupBy({
+    by: ["predictedWinner"], where: { matchObjectId: match.objectname }, _count: true,
+  });
+  return voteShares(votes.find((vote) => vote.predictedWinner === 1)?._count ?? 0,
+    votes.find((vote) => vote.predictedWinner === 2)?._count ?? 0);
 }

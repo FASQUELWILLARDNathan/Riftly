@@ -10,5 +10,5 @@ export async function proxyAsset(path: string): Promise<Response> {
   if (assetUrl.origin !== new URL(env.assetOrigin).origin) {
     throw new Error("Source asset invalide");
   }
-  return fetch(assetUrl);
+  return fetch(assetUrl, { redirect: "manual", signal: AbortSignal.timeout(8000) });
 }

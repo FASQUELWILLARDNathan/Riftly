@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { competitionOf } from "./competitions";
+import { buildRatings, forecast, ratingFor } from "./forecast";
+import { gamesOf } from "./games";
+import { calendarFixtures, dayOf, endOfDay, normalizeMatch, orientFor, stateOf, teamLookup, type MatchRow } from "./match-data";
+import { metricsFor, playerMetrics, seriesFor, teamMetrics, type PlayerGame } from "./stats";
+import { publicTeam } from "../../lib/team-logos";
+
+const resolve = teamLookup([]);
+const timestamp = (value: string) => new Date(value);
+function row(changes: Partial<MatchRow> = {}): MatchRow {
+  return {
+    objectname: "original-vote-key", match2id: "provider-match", match2bracketid: null,
+    pagename: "LEC/2026/Summer/Regular_Season", tournament: "LEC 2026 Summer", series: "LEC", section: "Week 1",
+    date: timestamp("2026-07-18T16:00:00Z"), dateexact: true, firstDateExact: null, localDate: null,
+    status: null, finished: false, winner: null, walkover: null, resulttype: null, bestof: 3, patch: null,
+    gameCount: 0, bracket: null, iconurl: null, icondarkurl: null, endedAt: null,
+    opponents: [{ name: "Alpha", score: -1 }, { name: "Bravo", score: -1 }], ...changes,
+  };
+}
+
+test("les quatre variantes du catalogue priment sur les images Liquipedia, sans repli externe", () => {
+  const catalogTeam = {
+    pageid: 2146, name: "G2 Esports", pagename: "G2_Esports", template: null,
+    region: null, status: null, competition: null,
+    logourl: "http://legacy-assets.example/assets/teams/team_2146_logo.png",
+    logodarkurl: "http://127.0.0.1:3070/assets/teams/team_2146_logodark.png",
+    textlesslogourl: "/assets/teams/team_2146_textlesslogo.png",
+    textlesslogodarkurl: "/api/assets/assets/teams/team_2146_textlesslogodark.png",
+  };
+  const wikiImages = {
+    page: "G2_Esports", name: "G2 Esports",
+    imageurl: "https://liquipedia.net/commons/images/G2.png",
+    imagedarkurl: "https://liquipedia.net/commons/images/G2_dark.png",
+  };
+  const teams = row({ opponents: [{ name: "G2 Esports", teamtemplate: wikiImages }, { name: "Bravo" }] });
+  const [opponent] = normalizeMatch(teams, teamLookup([catalogTeam])).opponents.map(publicTeam);
+  assert.equal(opponent.id, 2146);
+  assert.equal(opponent.logourl, "/api/assets/assets/teams/team_2146_logo.png");
+  assert.equal(opponent.logodarkurl, "/api/assets/assets/teams/team_2146_logodark.png");
+  assert.equal(opponent.textlesslogourl, "/api/assets/assets/teams/team_2146_textlesslogo.png");
+  assert.equal(opponent.textlesslogodarkurl, "/api/assets/assets/teams/team_2146_textlesslogodark.png");
+
+  const [wikiOnly] = normalizeMatch(teams, resolve).opponents.map(publicTeam);
+  assert.equal(wikiOnly.logourl, null);
+  assert.equal(wikiOnly.logodarkurl, null);
+  assert.equal(publicTeam({ ...catalogTeam, logourl: wikiImages.imageurl }).logourl, null);
+});
+
+test("Red Bull League of Its Own 2026 garde l’identifiant du vote et donne priorité à l’horaire confirmé", () => {
+  const event = { tournament: "Red Bull League of Its Own 2026", pagename: "Red_Bull_League_of_Its_Own/2026",
+    series: "Red Bull League of Its Own", section: "First Showmatch", bestof: 1 };
+  const midnight = normalizeMatch(row({ ...event, objectname: "01-original-votes", match2id: "wiki-1",
+    date: timestamp("2026-12-06T00:00:00Z"), dateexact: false, firstDateExact: "true", status: "live" }), resolve);
+  const confirmed = normalizeMatch(row({ ...event, objectname: "02-confirmed-row", match2id: "wiki-2",
+    date: timestamp("2026-12-06T00:00:00Z"), dateexact: false,
+    opponents: [{ name: "Bravo", score: -1 }, { name: "Alpha", score: -1 }] }), resolve, {
+    startsAt: timestamp("2026-12-06T17:00:00Z"), datePrecision: "confirmed", fixtureId: "official-1", status: null, source: "Calendrier officiel",
+  });
+  const afternoon = timestamp("2026-12-06T14:00:00Z");
+  assert.equal(midnight.precision, "day");
+  assert.notEqual(stateOf(midnight, afternoon), "live");
+  const { fixtures, aliases } = calendarFixtures([midnight, confirmed]);
+  assert.equal(fixtures.length, 1);
+  assert.equal(fixtures[0].id, midnight.id);
+  assert.equal(fixtures[0].date?.toISOString(), "2026-12-06T17:00:00.000Z");
+  assert.equal(stateOf(fixtures[0], afternoon), "upcoming");
+  assert.equal(stateOf(fixtures[0], timestamp("2026-12-06T17:30:00Z")), "unconfirmed");
+  assert.equal(aliases.get(confirmed.id)?.id, midnight.id);
+  assert.equal(orientFor(fixtures[0], confirmed).opponents[0].name, "Bravo");
+  const rematch = { ...confirmed, id: "03-rematch", fixtureId: null, sourceId: "wiki-3", section: "Second Showmatch" };
+  assert.equal(calendarFixtures([midnight, confirmed, rematch]).fixtures.length, 2);
+});
+
+test("un report à date inconnue l’emporte sur le créneau du même match", () => {
+  const original = normalizeMatch(row(), resolve);
+  const updated = normalizeMatch(row({ objectname: "additional-schedule" }), resolve, {
+    startsAt: null, datePrecision: "unknown", fixtureId: "external-1", status: "postponed", source: "Organisateur",
+    observedAt: timestamp("2026-07-17T17:00:00Z"),
+  });
+  const { fixtures } = calendarFixtures([original, updated]);
+  assert.equal(fixtures.length, 1);
+  assert.equal(fixtures[0].date, null);
+  assert.equal(stateOf(fixtures[0], timestamp("2026-07-18T17:00:00Z")), "postponed");
+});
+
+test("la classification conserve les saisons de transition et le jour local", () => {
+  const source = { pagename: "LTA/North/2025/Split_2/Playoffs", tournament: "LTA North 2025 Split 2", series: "LoL Championship of The Americas", section: "Playoffs", date: null, bracketType: "bracket" };
+  assert.deepEqual(competitionOf(source), { league: "lcs", season: 2025, split: "split-2", splitLabel: "Split 2", phase: "playoffs", phaseLabel: "Playoffs" });
+  assert.equal(competitionOf({ ...source, tournament: "LTA South 2025 Split 2" }).league, "cblol");
+  assert.equal(competitionOf({ ...source, tournament: "LTA 2025 Championship" }).league, "lta");
+  assert.equal(dayOf(timestamp("2026-03-29T22:30:00Z")), "2026-03-30");
+  assert.equal(new Date(endOfDay("2026-03-29")).toISOString(), "2026-03-29T22:00:00.000Z");
+});
+
+test("les résultats importés et les dénominateurs restent distincts des parties non documentées", () => {
+  const fixture = normalizeMatch(row({ winner: "1", gameCount: 2,
+    opponents: [{ name: "Alpha", score: 2 }, { name: "Bravo", score: 0 }] }), resolve);
+  assert.equal(stateOf(fixture, timestamp("2026-07-19T13:00:00Z")), "finished");
+  const [game] = gamesOf(fixture, [
+    { winner: "1", length: "30:00", opponents: [
+      { side: "blue", stats: { kills: 12, gold: 60000, dragons: 3 },
+        players: [{ player: "PlayerA", displayName: "Player A", role: "middle", character: "Ahri", kills: 4, deaths: 0, assists: 6, creepscore: 120, gold: 15000 }] },
+      { side: "red", stats: { kills: 5, dragons: 1 } },
+    ] }, { winner: "", length: "", opponents: [] },
+  ]);
+  assert.ok(game);
+  const [side, opposite] = game.sides;
+  const player = side.players[0];
+  assert.equal(player.role, "mid");
+  const observation: PlayerGame = { match: fixture, game, side, opposite, player, teamKey: "wiki:alpha", teamName: "Alpha", won: true };
+  const individual = metricsFor(playerMetrics, [observation]);
+  assert.deepEqual(individual.kda, { value: 10, n: 1 });
+  assert.deepEqual(individual.csMin, { value: 4, n: 1, denominator: 30 });
+  assert.deepEqual(individual.kp, { value: 100 * (10 / 12), n: 1, denominator: 12 });
+  assert.deepEqual(individual.visionMin, { value: null, n: 0 });
+  const team = metricsFor(teamMetrics, { games: [observation], series: seriesFor([fixture], "wiki:alpha") });
+  assert.equal(team.series.value, 1);
+  assert.equal(team.games.value, 2);
+  assert.deepEqual(team.dragonControl, { value: 75, n: 1, denominator: 4 });
+});
+
+test("les résultats simultanés, futurs et non encore disponibles ne changent pas la probabilité pré-match", () => {
+  const now = timestamp("2026-07-18T15:00:00Z");
+  const target = normalizeMatch(row(), resolve);
+  const histories = Array.from({ length: 5 }, (_, index) => {
+    const date = timestamp(`2026-07-0${index + 1}T12:00:00Z`);
+    return [
+      normalizeMatch(row({ objectname: `alpha-${index}`, date, winner: "1",
+        opponents: [{ name: "Alpha" }, { name: "Charlie" }] }), resolve),
+      normalizeMatch(row({ objectname: `bravo-${index}`, date, winner: "2",
+        opponents: [{ name: "Bravo" }, { name: "Delta" }] }), resolve),
+    ];
+  }).flat();
+  const notYetKnown = [target.date!, timestamp("2026-07-18T12:00:00Z"), timestamp("2026-07-19T10:00:00Z")]
+    .map((date, index) => normalizeMatch(row({ objectname: `late-${index}`, date, winner: "2" }), resolve));
+  const baseline = forecast(target, buildRatings(histories), now);
+  const ratings = buildRatings([...histories, ...notYetKnown].reverse());
+  const observed = forecast(target, ratings, now);
+  assert.equal(observed.probability, baseline.probability);
+  assert.equal(ratingFor(ratings, "wiki:alpha", +now)?.n, 5);
+  assert.deepEqual(observed.coverage, [5, 5]);
+  assert.equal(observed.display?.reduce((a, b) => a + b), 100);
+  assert.ok(observed.factors.length > 0);
+  assert.equal(forecast(target, ratings, target.date!).probability, null);
+});

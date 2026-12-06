@@ -6,6 +6,7 @@ const router = Router();
 
 // GET /api/predictions/:matchId  (public : l'analyse statistique du match)
 router.get("/:matchId", predictionsController.getPrediction);
+router.get("/:matchId/community", predictionsController.getCommunityVotes);
 
 // GET /api/predictions/vote/:matchId (privé : vote de l'utilisateur connecté)
 router.get("/vote/:matchId", requireAuth, predictionsController.getVote);

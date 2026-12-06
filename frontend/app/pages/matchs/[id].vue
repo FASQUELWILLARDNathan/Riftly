@@ -1,334 +1,105 @@
 <script setup lang="ts">
-import { api, ApiError } from "@/api/client";
-
-interface MatchSummary {
-  id: string;
-  date: string | null;
-  tournament: string | null;
-  region: string;
-  status: string | null;
-  finished: boolean | null;
-  winner: string | null;
-  bestOf: number | null;
-  teams: string[];
-  opponents?: unknown;
-}
-
-interface MatchHistory extends MatchSummary {
-  opponents?: unknown;
-}
-
-interface RecentGame {
-  matchId: string;
-  date: string | null;
-  tournament: string | null;
-  opponent: string;
-  result: "win" | "loss";
-}
-
-interface MatchDetail extends MatchSummary {
-  headToHead?: MatchHistory[];
-  recentForm?: Record<string, RecentGame[]>;
-}
-
-interface ApiResponse<T> {
-  data: T;
-}
-
-interface Prediction {
-  favoredTeam: string;
-  confidence: number;
-  reasons: Record<string, Array<{ type: "positive" | "negative"; label: string }>>;
-  userVotes: {
-    totalVotes: number;
-    teamAVotes: number;
-    teamBVotes: number;
-    teamAPercent: number | null;
-    teamBPercent: number | null;
-  } | null;
-}
+import type { Api, MatchDetail } from "~/api/esports";
+import { entityPath, metricValue, roleLabels } from "~/utils/esports";
 
 const route = useRoute();
-const config = useRuntimeConfig();
-const matchId = computed(() => String(route.params.id));
-const apiBase = String(config.public.apiBase).replace(/\/$/, "");
-
-const { data: matchResponse, error: matchError } = await useFetch<ApiResponse<MatchDetail>>(
-  () => `${apiBase}/matches/${encodeURIComponent(matchId.value)}`,
-  {
-    key: () => `match-${matchId.value}`,
-    server: true,
-    lazy: false,
-  },
-);
-
-const match = computed(() => matchResponse.value?.data ?? null);
-const teamA = computed(() => match.value?.teams[0] ?? "Équipe A");
-const teamB = computed(() => match.value?.teams[1] ?? "Équipe B");
-
-function getTeamScore(opponents: unknown, teamName: string): number | null {
-  if (!Array.isArray(opponents)) return null;
-  const found = opponents.find((op: any) => op?.name === teamName || op?.teamtemplate?.name === teamName);
-  if (!found) return null;
-  const score = Number(found.score);
-  return Number.isNaN(score) || score < 0 ? null : score;
-}
-
-const teamAScore = computed(() => getTeamScore(match.value?.opponents, teamA.value));
-const teamBScore = computed(() => getTeamScore(match.value?.opponents, teamB.value));
-
-const { data: predictionResponse } = await useFetch<ApiResponse<Prediction>>(
-  () => `${apiBase}/predictions/${encodeURIComponent(matchId.value)}`,
-  {
-    key: () => `prediction-${matchId.value}`,
-    server: true,
-    lazy: false,
-    ignoreResponseError: true,
-  },
-);
-
-const prediction = computed(() => predictionResponse.value?.data ?? null);
-const userVote = ref<1 | 2 | null>(null);
-const voting = ref(false);
-const voteMessage = ref<string | null>(null);
-
-const auth = useAuthStore();
-
-onMounted(async () => {
-  if (!auth.isAuthenticated) return;
-  try {
-    const { data } = await api.predictions.getVote(matchId.value);
-    if (data) userVote.value = data.predictedWinner as 1 | 2;
-  } catch {
-    // pas de vote existant, ou erreur réseau silencieuse : on laisse null
-  }
-});
-
-const formattedDate = computed(() => {
-  if (!match.value?.date) return "Date à confirmer";
-  return new Intl.DateTimeFormat("fr-FR", {
-    day: "2-digit",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(match.value.date));
-});
-
-const pageTitle = computed(() => {
-  if (!match.value) return "Match e-sport introuvable | RiftData";
-  return `${teamA.value} vs ${teamB.value} : statistiques du match | RiftData`;
-});
-
-const pageDescription = computed(() => {
-  if (!match.value) return "Consultez les statistiques des matchs de League of Legends e-sport sur RiftData.";
-  const tournament = match.value.tournament ? ` dans ${match.value.tournament}` : "";
-  return `Statistiques, forme récente et confrontations de ${teamA.value} contre ${teamB.value}${tournament}.`;
-});
-
-useSeoMeta({
-  title: () => pageTitle.value,
-  description: () => pageDescription.value,
-  ogTitle: () => pageTitle.value,
-  ogDescription: () => pageDescription.value,
-  ogType: "article",
-  ogImage: () => `${config.public.siteUrl}/og/match/${encodeURIComponent(matchId.value)}.png`,
-  twitterCard: "summary_large_image",
-});
-
-useHead(() => ({
-  link: [{ rel: "canonical", href: `${config.public.siteUrl}/matchs/${encodeURIComponent(matchId.value)}` }],
-}));
-
-async function vote(choice: 1 | 2) {
-  if (userVote.value === choice) return; // déjà voté pour ce choix, rien à faire
-
-  const isChange = userVote.value !== null;
-  voting.value = true;
-  voteMessage.value = null;
-  try {
-    await api.predictions.vote(matchId.value, choice);
-    userVote.value = choice;
-    voteMessage.value = isChange ? "Pronostic mis à jour !" : "Pronostic enregistré !";
-  } catch (error) {
-    voteMessage.value = error instanceof ApiError && error.status === 401
-      ? "Connecte-toi pour enregistrer ton pronostic."
-      : "Impossible d'enregistrer le pronostic pour le moment.";
-  } finally {
-    voting.value = false;
-  }
-}
+const filters = useEsportsFilters();
+const id = computed(() => String(route.params.id));
+const tabs = [{ value: "overview", label: "Aperçu" }, { value: "prediction", label: "Prédiction" },
+  { value: "stats", label: "Statistiques" }, { value: "games", label: "Parties" }];
+const active = computed(() => tabs.find((tab) => tab.value === filters.value("tab"))?.value ?? "overview");
+const { data, pending, error, refresh } = await useEsports<Api<MatchDetail>>(() => `/matches/${encodeURIComponent(id.value)}`);
+const match = computed(() => data.value?.data);
+useMatchUpdates(() => match.value?.state !== "finished" && refresh());
+const title = computed(() => match.value?.opponents.map((team) => team.name).join(" vs ") ?? "Match");
+const statColumns = [
+  { key: "kills", label: "Kills" }, { key: "deaths", label: "Morts" }, { key: "assists", label: "Assists" },
+  { key: "gold", label: "Or" }, { key: "towers", label: "Tours" }, { key: "dragons", label: "Dragons" }, { key: "barons", label: "Barons" },
+] as const;
+useSeoMeta({ title: () => `${title.value} · RiftData`, description: () => `Série, statistiques et confrontations de ${title.value}.`, ogType: "article" });
 </script>
 
 <template>
-  <article v-if="match" class="match-page">
-    <header class="header">
-      <span class="region font-mono">{{ match.region }}</span>
-      <span class="tournament">{{ match.tournament }}</span>
-      <time v-if="match.date" class="date font-mono" :datetime="match.date">{{ formattedDate }}</time>
-    </header>
-
-    <div class="matchup" aria-label="Affiche du match">
-      <div class="team-block" :class="{ winner: match.winner === '1' }">{{ teamA }}</div>
-
-      <div class="center-info">
-        <span v-if="match.finished && teamAScore !== null && teamBScore !== null" class="score font-display">
-          <span :class="{ winner: match.winner === '1' }">{{ teamAScore }}</span>
-          <span class="score-sep">–</span>
-          <span :class="{ winner: match.winner === '2' }">{{ teamBScore }}</span>
-        </span>
-        <span v-else class="vs font-display">VS</span>
-      </div>
-
-      <div class="team-block" :class="{ winner: match.winner === '2' }">{{ teamB }}</div>
-    </div>
-
-    <section v-if="prediction" class="card prediction" aria-labelledby="prediction-title">
-      <h1 id="prediction-title" class="font-display">Prédiction statistique</h1>
-      <p class="favored">
-        Victoire estimée : <strong>{{ prediction.favoredTeam }}</strong>
-        <span class="confidence font-mono">{{ prediction.confidence }}%</span>
-      </p>
-
-      <div class="reasons-grid">
-        <div v-for="teamName in [teamA, teamB]" :key="teamName" class="reasons-col">
-          <h2>{{ teamName }}</h2>
-          <ul>
-            <li v-for="(reason, index) in prediction.reasons[teamName] ?? []" :key="index" :class="reason.type">
-              {{ reason.type === "positive" ? "+" : "−" }} {{ reason.label }}
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      <div v-if="prediction.userVotes && prediction.userVotes.totalVotes > 0" class="user-votes">
-        <p class="user-votes-label">Pronostics des utilisateurs ({{ prediction.userVotes.totalVotes }} votes)</p>
-        <div class="user-votes-bar">
-          <div class="bar-segment team-a" :style="{ width: `${prediction.userVotes.teamAPercent}%` }"></div>
-          <div class="bar-segment team-b" :style="{ width: `${prediction.userVotes.teamBPercent}%` }"></div>
-        </div>
-        <div class="user-votes-legend">
-          <span>{{ teamA }} — {{ prediction.userVotes.teamAPercent }}%</span>
-          <span>{{ teamB }} — {{ prediction.userVotes.teamBPercent }}%</span>
-        </div>
-      </div>
-
-      <div v-if="!match.finished" class="vote-actions">
-        <p class="vote-label">Ton pronostic :</p>
-        <div class="vote-buttons">
-          <button :disabled="voting" :class="{ selected: userVote === 1 }" @click="vote(1)">
-            {{ teamA }}<span v-if="userVote === 1"> — Ton vote</span>
-          </button>
-          <button :disabled="voting" :class="{ selected: userVote === 2 }" @click="vote(2)">
-            {{ teamB }}<span v-if="userVote === 2"> — Ton vote</span>
-          </button>
-        </div>
-        <p v-if="voteMessage" class="vote-message" aria-live="polite">{{ voteMessage }}</p>
-      </div>
-    </section>
-
-    <p v-else class="muted">Pas assez de données historiques pour générer une prédiction sur ce match.</p>
-
-    <section class="card" aria-labelledby="head-to-head-title">
-      <h2 id="head-to-head-title" class="font-display">Confrontations directes</h2>
-      <p v-if="!match.headToHead?.length" class="muted">Aucune confrontation directe enregistrée.</p>
-      <ul v-else class="match-list">
-        <li v-for="history in match.headToHead" :key="history.id">
-          <time class="font-mono" :datetime="history.date ?? undefined">
-            {{ history.date ? new Date(history.date).toLocaleDateString("fr-FR") : "—" }}
-          </time>
-          <span>{{ history.teams.join(" vs ") }}</span>
-          <span class="muted">{{ history.tournament }}</span>
-        </li>
-      </ul>
-    </section>
-
-    <section class="card" aria-labelledby="recent-form-title">
-      <h2 id="recent-form-title" class="font-display">Forme récente</h2>
-      <div class="form-grid">
-        <div v-for="(games, name) in match.recentForm ?? {}" :key="name" class="form-col">
-          <h3>{{ name }}</h3>
-          <div class="form-dots">
-            <span
-              v-for="game in games"
-              :key="game.matchId"
-              class="dot"
-              :class="game.result === 'win' ? 'win' : 'loss'"
-              :title="`${game.opponent} — ${game.result === 'win' ? 'Victoire' : 'Défaite'}`"
-            />
+  <div class="esports-page match-page">
+    <NuxtLink class="text-link match-back" to="/matchs">← Calendrier des matchs</NuxtLink>
+    <DataState v-if="error" error message="Impossible de charger ce match." @retry="refresh()" />
+    <DataState v-else-if="pending && !match" loading message="Chargement du match…" />
+    <template v-else-if="match">
+      <MatchScoreboard :match="match" />
+      <nav class="tab-row" aria-label="Sections du match">
+        <NuxtLink v-for="tab in tabs" :key="tab.value" :aria-current="active === tab.value ? 'true' : undefined"
+          :to="filters.to({ tab: tab.value === 'overview' ? undefined : tab.value })">{{ tab.label }}</NuxtLink>
+      </nav>
+      <section v-if="active === 'overview'">
+        <div class="section-heading"><h2>Compositions</h2><NuxtLink class="text-link" :to="filters.to({ tab: 'prediction' })">Prédiction et forme →</NuxtLink></div>
+        <div class="split-grid">
+          <div v-for="(team, index) in match.opponents" :key="index" class="surface">
+            <h3 class="lineup-team">{{ team.name }}</h3>
+            <ul v-if="match.lineups[index]?.length" class="inline-list lineup">
+              <li v-for="player in match.lineups[index]" :key="player.key"><NuxtLink :to="entityPath('player', player.key)">{{ player.name }}</NuxtLink>
+                <span class="caption">{{ player.role ? roleLabels[player.role] : "Rôle à renseigner" }}</span></li>
+            </ul>
+            <p v-else class="caption">Composition indisponible.</p>
           </div>
         </div>
-      </div>
-    </section>
-  </article>
-
-  <p v-else-if="matchError" class="muted">{{ matchError.message }}</p>
-  <p v-else class="muted">Chargement du match...</p>
+      </section>
+      <template v-else-if="active === 'prediction'">
+        <MatchPrediction :match="match" />
+        <CommunityVotes :match="match" />
+      </template>
+      <section v-else-if="active === 'stats'">
+        <div class="section-heading"><h2>Statistiques par partie</h2></div>
+        <div v-if="match.games.length" class="table-wrap" tabindex="0" aria-label="Statistiques par partie">
+          <table class="data-table">
+            <thead><tr><th scope="col">Partie</th><th scope="col">Équipe</th><th v-for="column in statColumns" :key="column.key" scope="col">{{ column.label }}</th></tr></thead>
+            <tbody v-for="game in match.games" :key="game.number">
+              <tr v-for="(side, index) in game.sides" :key="index">
+                <td>Partie {{ game.number }}</td><th scope="row">{{ match.opponents[index]?.name }}</th>
+                <td v-for="column in statColumns" :key="column.key" class="font-mono">{{ side[column.key] ?? "—" }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <DataState v-else :message="match.state === 'finished' ? 'Aucune statistique par partie dans la source.' : 'Les statistiques apparaîtront lorsque des parties seront renseignées.'" />
+      </section>
+      <section v-else-if="active === 'games'" class="games">
+        <div class="section-heading"><h2>Parties de la série</h2></div>
+        <DataState v-if="!match.games.length" :message="match.state === 'finished' ? 'Le détail des parties est indisponible.' : 'Aucune partie publiée pour le moment.'" />
+        <details v-for="(game, index) in match.games" :key="game.number" class="surface" :open="index === 0 || undefined">
+          <summary>
+            <strong>Partie {{ game.number }}</strong>
+            <span v-if="game.winner"> · {{ match.opponents[Number(game.winner) - 1]?.name }} gagne</span>
+            <span v-if="game.duration"> · {{ metricValue(game.duration, "seconds") }}</span>
+            <span v-if="game.patch"> · Patch {{ game.patch }}</span>
+          </summary>
+          <a v-if="game.vod" :href="game.vod" target="_blank" rel="noopener noreferrer" class="text-link">Replay ↗</a>
+          <div class="split-grid game-sides">
+            <div v-for="(side, team) in game.sides" :key="team">
+              <h3>{{ match.opponents[team]?.name }}<span v-if="side.side" class="caption"> · {{ side.side === "blue" ? "Bleu" : "Rouge" }}</span></h3>
+              <ul v-if="side.players.length" class="inline-list lineup">
+                <li v-for="player in side.players" :key="player.key"><NuxtLink :to="entityPath('player', player.key)">{{ player.name }}</NuxtLink>
+                  <span class="caption">{{ player.champion ?? "Champion indisponible" }}</span></li>
+              </ul>
+              <p v-else-if="side.champions.length" class="caption">{{ side.champions.join(" · ") }}</p>
+              <p v-else class="caption">Draft indisponible.</p>
+            </div>
+          </div>
+        </details>
+      </section>
+      <CommunityVotes v-if="active === 'overview'" :match="match" />
+    </template>
+  </div>
 </template>
 
 <style scoped>
-.match-page { width: 100%; }
-.header { display: flex; gap: 16px; align-items: center; margin-bottom: 16px; color: var(--text-secondary); font-size: 13px; }
-.region { color: var(--color-gold); }
-.matchup { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px; padding: 32px 0; border-bottom: 1px solid var(--border-subtle); margin-bottom: 24px; }
-.team-block { color: var(--text-secondary); font-family: var(--font-display); font-size: 28px; font-weight: 700; }
-.team-block.winner { color: var(--text-primary); }
-.team-block:last-child { text-align: right; }
-.vs { color: var(--text-tertiary); }
-.center-info { display: flex; flex-direction: column; align-items: center; justify-content: center;}
-.score {display: flex;align-items: center;gap: 12px;font-size: 34px;font-weight: 700;color: var(--text-tertiary);}
-.score span.winner {color: var(--color-win);}
-.score-sep {font-weight: 400;color: var(--text-tertiary);font-size: 20px;}
-.card { margin-bottom: 20px; padding: 24px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface); }
-.card h1, .card h2 { margin: 0 0 16px; font-size: 18px; }
-.favored { margin: 0 0 20px; font-size: 16px; }
-.confidence { margin-left: 10px; color: var(--accent); font-weight: 600; }
-.reasons-grid, .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-.reasons-col h2, .form-col h3 { margin: 0 0 8px; color: var(--text-secondary); font-size: 14px; }
-.reasons-col ul, .match-list { display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 0; list-style: none; }
-.reasons-col ul { gap: 6px; font-size: 13px; }
-.reasons-col li.positive { color: var(--color-win); }
-.reasons-col li.negative { color: var(--color-loss); }
-.vote-actions { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
-.vote-label { margin: 0 0 10px; color: var(--text-secondary); font-size: 13px; }
-.vote-buttons { display: flex; gap: 10px; }
-.vote-buttons button { flex: 1; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface-raised); color: var(--text-primary); cursor: pointer; font-weight: 600; }
-.vote-buttons button.selected { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); }
-.vote-message { margin-top: 10px; color: var(--text-secondary); font-size: 13px; }
-.match-list li { display: grid; grid-template-columns: 90px 1fr auto; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
-.form-dots { display: flex; gap: 6px; }
-.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-loss); }
-.dot.win { background: var(--color-win); }
-.muted { color: var(--text-tertiary); font-size: 14px; }
-.user-votes {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-subtle);
-}
-.user-votes-label {
-  margin: 0 0 10px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.user-votes-bar {
-  display: flex;
-  height: 8px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--bg-surface-raised);
-}
-.bar-segment.team-a {
-  background: var(--accent);
-}
-.bar-segment.team-b {
-  background: var(--color-gold);
-}
-.user-votes-legend {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--text-tertiary);
-  font-family: var(--font-mono);
-}
-@media (max-width: 640px) { .header { flex-wrap: wrap; gap: 8px 12px; } .team-block { font-size: 22px; } .card { padding: 18px; } .match-list li { grid-template-columns: 1fr; gap: 4px; } }
+.match-page { gap: clamp(15px, 2vw, 23px); }
+.match-back { justify-self: start; }
+.lineup-team { margin-bottom: 8px; font-size: 1.32rem; text-transform: uppercase; }
+.lineup { gap: 0; }
+.lineup li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border-subtle); }
+.games { display: grid; gap: 9px; }
+.games summary { cursor: pointer; margin-bottom: 5px; }
+.games summary span { color: var(--text-secondary); font-size: .84rem; }
+.game-sides { margin-top: 10px; }
+.game-sides h3 { margin-bottom: 8px; }
 </style>

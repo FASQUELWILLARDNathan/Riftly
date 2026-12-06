@@ -1,166 +1,71 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { assetUrl, type MatchSummary } from "@/api/client";
+import type { Fixture } from "~/api/esports";
+import { fixturePath, fixtureScore, fixtureTime, states } from "~/utils/esports";
 
-const props = defineProps<{ match: MatchSummary }>();
-
-const teamA = computed(() => props.match.teams[0] ?? "TBD");
-const teamB = computed(() => props.match.teams[1] ?? "TBD");
-
-const logoA = computed(() => props.match.teamLogos?.[0] ?? null);
-const logoB = computed(() => props.match.teamLogos?.[1] ?? null);
-
-const winnerIndex = computed(() => (props.match.winner ? Number(props.match.winner) : null));
-
-const formattedDate = computed(() => {
-  if (!props.match.date) return "Date à confirmer";
-  const d = new Date(props.match.date);
-  return d.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-});
+const props = defineProps<{ match: Fixture; showMedia?: boolean }>();
+const score = computed(() => fixtureScore(props.match));
+const links = computed(() => props.match.state === "finished" && props.match.vods?.length
+  ? props.match.vods : props.match.streams?.length ? props.match.streams : props.match.vods);
 </script>
 
 <template>
-  <NuxtLink :to="`/matchs/${match.id}`" class="card">
-    <div class="card-top">
-      <span class="region font-mono">{{ match.region }}</span>
-      <span class="date font-mono">{{ formattedDate }}</span>
-    </div>
-
-    <div class="matchup">
-      <div class="team" :class="{ winner: winnerIndex === 1 }">
-        <TeamLogo
-          :name="teamA"
-          :logourl="assetUrl(logoA?.logourl ?? null)"
-          :logodarkurl="assetUrl(logoA?.logodarkurl ?? null)"
-          :textlesslogourl="assetUrl(logoA?.textlesslogourl ?? null)"
-          :textlesslogodarkurl="assetUrl(logoA?.textlesslogodarkurl ?? null)"
-          :size="28"
-        />
-        <span class="team-name">{{ teamA }}</span>
+  <article class="match-row" :class="match.state">
+    <NuxtLink class="card-link" :to="fixturePath(match.id)">
+      <div class="match-meta">
+        <span class="league">{{ match.league === 'other' ? match.tournament ?? match.leagueLabel : match.leagueLabel }}</span>
+        <span v-if="match.phaseLabel || match.section" class="meta-detail">{{ match.phaseLabel || match.section }}</span>
       </div>
-      <span class="vs font-display">VS</span>
-      <div class="team team-right" :class="{ winner: winnerIndex === 2 }">
-        <span class="team-name">{{ teamB }}</span>
-        <TeamLogo
-          :name="teamB"
-          :logourl="assetUrl(logoB?.logourl ?? null)"
-          :logodarkurl="assetUrl(logoB?.logodarkurl ?? null)"
-          :textlesslogourl="assetUrl(logoB?.textlesslogourl ?? null)"
-          :textlesslogodarkurl="assetUrl(logoB?.textlesslogodarkurl ?? null)"
-          :size="28"
-        />
+      <div class="matchup">
+        <div v-for="(team, index) in match.opponents" :key="index" class="row-team"
+          :class="{ 'second-team': index === 1, winner: Number(match.winner) === index + 1 }" :title="team.name">
+          <TeamLogo :name="team.name" :logourl="team.logourl" :logodarkurl="team.logodarkurl"
+            :textlesslogourl="team.textlesslogourl" :textlesslogodarkurl="team.textlesslogodarkurl" :size="26" />
+          <span>{{ team.name }}</span>
+        </div>
+        <span v-if="score" class="row-score font-mono">{{ score[0] }}<span>–</span>{{ score[1] }}</span>
+        <span v-else class="row-score pending-score">vs</span>
       </div>
+      <div class="card-status">
+        <span class="match-status" :class="match.state">{{ states[match.state] }}</span>
+        <span class="time font-mono"><span v-if="match.bestOf">BO{{ match.bestOf }} · </span>
+          <time v-if="match.date && match.datePrecision !== 'day'" :datetime="match.date">{{ match.datePrecision === "indicative" ? "≈ " : "" }}{{ fixtureTime(match) }}</time>
+          <span v-else>{{ fixtureTime(match) }}</span>
+        </span>
+      </div>
+    </NuxtLink>
+    <div v-if="showMedia && links?.length" class="media">
+      <a v-for="link in links" :key="link.url" :href="link.url" target="_blank" rel="noopener noreferrer">{{ link.label }} ↗</a>
     </div>
-
-    <div class="card-bottom">
-      <span class="tournament">{{ match.tournament ?? "Tournoi non renseigné" }}</span>
-      <span class="status" :class="match.finished ? 'status-finished' : 'status-upcoming'">
-        {{ match.finished ? "Terminé" : "À venir" }}
-      </span>
-    </div>
-  </NuxtLink>
+  </article>
 </template>
 
 <style scoped>
-.card {
-  display: block;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 16px 18px;
-  box-shadow: var(--shadow-card);
-  transition: border-color var(--transition-fast), transform var(--transition-fast);
-  position: relative;
-  overflow: hidden;
+.match-row { min-width: 0; container-type: inline-size; border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface); transition: background var(--transition-fast); }
+.match-row:hover, .match-row:focus-within { background: var(--bg-hover); }
+.card-link { display: grid; grid-template-columns: minmax(66px, .70fr) minmax(155px, 2.5fr) minmax(105px, .72fr); min-height: 53px; align-items: center; gap: 11px; padding: 7px 12px; }
+.card-link:focus-visible { outline-offset: -2px; }
+.match-meta, .card-status { min-width: 0; display: grid; gap: 3px; }
+.league { color: var(--text-primary); font: 700 .98rem/1 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta-detail { color: var(--text-secondary); font-size: .69rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.matchup { display: grid; grid-template-columns: minmax(0, 1fr) 59px minmax(0, 1fr); align-items: center; gap: clamp(5px, 1vw, 11px); }
+.row-team { min-width: 0; display: flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: .82rem; }
+.second-team { grid-column: 3; text-align: right; justify-content: flex-start; flex-direction: row-reverse; }
+.row-team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-team.winner, .match-row:not(.finished) .row-team { color: var(--text-primary); font-weight: 700; }
+.row-score { grid-column: 2; grid-row: 1; text-align: center; white-space: nowrap; font-size: .93rem; font-weight: 700; color: var(--text-primary); }
+.row-score span { margin-inline: 3px; color: var(--text-tertiary); }
+.pending-score { color: var(--text-tertiary); font: 500 .73rem/1 var(--font-mono); text-transform: uppercase; }
+.card-status { text-align: right; justify-items: end; }
+.card-status .match-status, .time { font-size: .66rem; }
+.time { color: var(--text-secondary); }
+.media { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0 12px 8px; }
+.media a { color: var(--accent-strong); font-size: .72rem; }
+.media a:hover { text-decoration: underline; }
+@container (max-width: 510px) {
+  .card-link { grid-template-columns: minmax(68px, 1fr) minmax(120px, 1fr); min-height: 68px; gap: 5px 8px; padding-inline: 9px; }
+  .card-status { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; }
+  .matchup { grid-row: 2; grid-column: 1/-1; }
+  .meta-detail { display: none; }
 }
-.card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 3px;
-  height: 100%;
-  background: linear-gradient(180deg, var(--color-gold), var(--accent));
-  opacity: 0.8;
-}
-.card:hover {
-  border-color: var(--border-strong);
-  transform: translateY(-2px);
-}
-
-.card-top {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-tertiary);
-  margin-bottom: 12px;
-}
-.region {
-  color: var(--color-gold);
-  letter-spacing: 0.05em;
-}
-
-.matchup {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 12px;
-}
-.team {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 18px;
-  color: var(--text-secondary);
-  min-width: 0;
-}
-.team.winner {
-  color: var(--text-primary);
-}
-.team-right {
-  justify-content: flex-end;
-  text-align: right;
-}
-.team-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.vs {
-  color: var(--text-tertiary);
-  font-size: 13px;
-}
-
-.card-bottom {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 12px;
-}
-.tournament {
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 70%;
-}
-.status {
-  font-family: var(--font-mono);
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-}
-.status-finished {
-  background: rgba(46, 204, 154, 0.12);
-  color: var(--color-win);
-}
-.status-upcoming {
-  background: rgba(10, 200, 185, 0.12);
-  color: var(--accent);
-}
+@container (max-width: 295px) { .card-status .match-status { font-size: .61rem; } .matchup { grid-template-columns: minmax(0, 1fr) 45px minmax(0, 1fr); } }
 </style>

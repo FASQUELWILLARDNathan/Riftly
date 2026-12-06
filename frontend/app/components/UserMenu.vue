@@ -32,7 +32,7 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside));
 
 <template>
   <div class="user-menu" ref="rootRef">
-    <button class="trigger" @click="toggle" :aria-expanded="open">
+    <button class="trigger" type="button" aria-label="Menu du compte" @click="toggle" :aria-expanded="open">
       <span class="avatar font-display">{{ auth.user?.username?.charAt(0).toUpperCase() }}</span>
       <span class="username font-mono">{{ auth.user?.username }}</span>
       <span class="chevron" :class="{ open }">▾</span>
@@ -82,7 +82,7 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside));
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--accent);
+  background: var(--brand);
   color: var(--accent-contrast);
   font-size: 12px;
   font-weight: 700;
@@ -135,7 +135,7 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside));
   color: var(--text-primary);
 }
 .item.danger:hover {
-  color: var(--color-loss);
+  color: var(--text-primary);
 }
 
 .icon {
@@ -158,5 +158,8 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside));
 .dropdown-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+@media (max-width: 520px) {
+  .username { display: none; }
 }
 </style>

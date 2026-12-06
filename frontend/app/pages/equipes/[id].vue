@@ -1,451 +1,159 @@
 <script setup lang="ts">
-import { assetUrl } from "@/api/client";
-
-interface TeamPlayer {
-  pageid: string;
-  id: string;
-  name: string;
-}
-
-interface TeamMatch {
-  id: string;
-  date: string | null;
-  tournament: string | null;
-  finished: boolean | null;
-  winner: string | null;
-  teams: string[];
-}
-
-interface TeamDetail {
-  pageid: number;
-  name: string;
-  region: string | null;
-  logourl: string | null;
-  logodarkurl: string | null;
-  textlesslogourl: string | null;
-  textlesslogodarkurl: string | null;
-  status: string | null;
-  players: TeamPlayer[];
-  stats: {
-    currentYear: {
-      wins: number;
-      losses: number;
-      winrate: number | null;
-      matchesPlayed: number;
-    };
-    global: {
-      wins: number;
-      losses: number;
-      winrate: number | null;
-      matchesPlayed: number;
-    };
-  };
-  recentMatches: TeamMatch[];
-}
-
-interface ApiResponse<T> {
-  data: T;
-}
+import { api } from "~/api/client";
+import type { Api, TeamProfile } from "~/api/esports";
+import { dateLabel, entityPath, fixturePath, roleLabels } from "~/utils/esports";
 
 const route = useRoute();
-const config = useRuntimeConfig();
-const teamId = computed(() => String(route.params.id));
-const apiBase = String(config.public.apiBase).replace(/\/$/, "");
+const filters = useEsportsFilters();
+const id = computed(() => String(route.params.id));
+const tabs = [{ value: "overview", label: "Aperçu" }, { value: "history", label: "Matchs" },
+  { value: "stats", label: "Statistiques" }, { value: "champions", label: "Champions" }];
+const active = computed(() => tabs.find((tab) => tab.value === filters.value("tab"))?.value ?? "overview");
+const { data, pending, error, refresh } = await useEsports<Api<TeamProfile>>(
+  () => `/teams/${encodeURIComponent(id.value)}`, () => filters.query(["season", "patch", "from", "to"]));
+const profile = computed(() => data.value?.data);
+const team = computed(() => profile.value?.team);
+const objectives = [
+  { id: "dragonControl", label: "Dragons" },
+  { id: "heraldControl", label: "Hérauts" },
+  { id: "baronControl", label: "Barons" },
+];
+const sides = [{ id: "blue", label: "Côté bleu" }, { id: "red", label: "Côté rouge" }];
+function chartPoints(measures: { id: string; label: string }[]) {
+  return measures.map(({ id, label }) => {
+    const metric = profile.value?.stats.metrics[id];
+    return { label, value: metric?.value ?? null, detail: metric?.value == null ? undefined : `n=${metric.n}` };
+  });
+}
+const auth = useAuthStore();
+const favorite = ref(false);
+const changing = ref(false);
+const favoriteMessage = ref("");
+const initialDefinitions = ["series", "seriesWinRate", "games", "elo"];
+const resultLabels = { win: "Victoire", loss: "Défaite", draw: "Nul" };
 
-const { data: response, error } = await useFetch<ApiResponse<TeamDetail>>(
-  () => `${apiBase}/teams/${encodeURIComponent(teamId.value)}`,
-  {
-    key: () => `team-${teamId.value}`,
-    server: true,
-    lazy: true,
+watch([() => auth.user?.id, () => team.value?.pageid], async ([userId, teamId], _old, cleanup) => {
+  favorite.value = false;
+  favoriteMessage.value = "";
+  if (!userId || !teamId) return;
+  let current = true;
+  cleanup(() => { current = false; });
+  try {
+    const { data } = await api.users.me();
+    if (current) favorite.value = data.favoriteTeams.some((item: { pageid: number }) => item.pageid === teamId);
+  } catch {
+    if (current) favoriteMessage.value = "Impossible de charger le favori.";
   }
-);
+}, { immediate: import.meta.client });
 
-const team = computed(() => response.value?.data ?? null);
+async function toggleFavorite() {
+  const teamId = team.value?.pageid;
+  if (!teamId || changing.value) return;
+  changing.value = true;
+  try {
+    if (favorite.value) await api.users.removeFavorite(teamId);
+    else await api.users.addFavorite(teamId);
+    if (team.value?.pageid === teamId) { favorite.value = !favorite.value; favoriteMessage.value = favorite.value ? "Équipe ajoutée aux favoris." : "Équipe retirée des favoris."; }
+  } catch {
+    favoriteMessage.value = "Impossible de modifier les favoris.";
+  } finally {
+    changing.value = false;
+  }
+}
 
-const pageTitle = computed(() => {
-  if (!team.value) return "Équipe introuvable | RiftData";
-  return `${team.value.name} — statistiques et effectif | RiftData`;
-});
-
-const pageDescription = computed(() => {
-  if (!team.value) return "Consultez les statistiques des équipes League of Legends e-sport sur RiftData.";
-  return `Winrate, effectif et derniers matchs de ${team.value.name}${team.value.region ? ` (${team.value.region})` : ""}.`;
-});
-
-const currentYear = new Date().getFullYear();
-
-useSeoMeta({
-  title: () => pageTitle.value,
-  description: () => pageDescription.value,
-  ogTitle: () => pageTitle.value,
-  ogDescription: () => pageDescription.value,
-  ogType: "profile",
-  twitterCard: "summary",
-});
-
-useHead(() => ({
-  link: [{ rel: "canonical", href: `${config.public.siteUrl}/equipes/${encodeURIComponent(teamId.value)}` }],
-}));
+useSeoMeta({ title: () => `${team.value?.name ?? "Équipe"} · RiftData`, description: () => team.value ? `Effectif, résultats et statistiques de ${team.value.name}.` : "Équipe League of Legends." });
 </script>
 
 <template>
-  <article v-if="team" class="team-page">
-    <header class="header">
-      <TeamLogo
-        :name="team.name"
-        :logourl="assetUrl(team.logourl)"
-        :logodarkurl="assetUrl(team.logodarkurl)"
-        :textlesslogourl="assetUrl(team.textlesslogourl)"
-        :textlesslogodarkurl="assetUrl(team.textlesslogodarkurl)"
-        :size="64"
-      />
-      <div>
-        <h1 class="font-display">{{ team.name }}</h1>
-        <span class="region font-mono">{{ team.region ?? "Région inconnue" }}</span>
-      </div>
-    </header>
-
-    <div class="stats-row">
-      <!-- Année courante -->
-      <div class="stats-group">
-        <h2 class="stats-title font-display">
-          Winrate {{ currentYear }}
-        </h2>
-
-        <div class="stats-items">
-          <div class="stat">
-            <span class="stat-value font-mono">
-              {{ team.stats.currentYear.wins }}
-            </span>
-            <span class="stat-label">Victoires</span>
-          </div>
-
-          <div class="stat">
-            <span class="stat-value font-mono">
-              {{ team.stats.currentYear.losses }}
-            </span>
-            <span class="stat-label">Défaites</span>
-          </div>
-
-          <div class="stat">
-            <span class="stat-value font-mono accent">
-              {{ team.stats.currentYear.winrate ?? "—" }}%
-            </span>
-            <span class="stat-label">Winrate</span>
-          </div>
+  <div class="esports-page">
+    <NuxtLink class="text-link" to="/equipes">← Équipes</NuxtLink>
+    <DataState v-if="error" error message="Impossible de charger cette équipe." @retry="refresh()" />
+    <DataState v-else-if="pending && !profile" loading message="Chargement de l’équipe…" />
+    <template v-else-if="profile && team">
+      <header class="page-heading entity-heading">
+        <TeamLogo v-bind="team" :size="67" />
+        <div><p>{{ team.league?.toUpperCase() ?? team.region ?? "League of Legends" }}</p><h1>{{ team.name }}</h1></div>
+        <div class="entity-actions">
+          <NuxtLink class="btn" :to="{ path: '/equipes/comparer', query: { first: team.key, season: profile.season ?? undefined } }">Comparer</NuxtLink>
+          <button v-if="auth.isAuthenticated && team.pageid" class="btn" type="button" :aria-pressed="favorite" :disabled="changing" @click="toggleFavorite">
+            {{ favorite ? "★ Favori" : "☆ Ajouter aux favoris" }}
+          </button>
         </div>
+      </header>
+      <p v-if="favoriteMessage" role="status" class="caption no-margin">{{ favoriteMessage }}</p>
+      <div class="filters">
+        <QuerySelect label="Saison" all="Saison récente" :model-value="filters.value('season') ?? String(profile.season ?? '')"
+          :options="profile.seasons.map(({ label }) => ({ value: label, label }))"
+          @update:model-value="(value) => filters.set({ season: value, patch: undefined, from: undefined, to: undefined })" />
+        <QuerySelect v-if="(active === 'stats' || active === 'champions') && profile.stats.patches.length" label="Patch" all="Tous les patchs"
+          :model-value="filters.value('patch')" :options="profile.stats.patches.map((value) => ({ value, label: value }))"
+          @update:model-value="(value) => filters.set({ patch: value })" />
       </div>
-
-      <!-- Global -->
-      <div class="stats-group">
-        <h2 class="stats-title font-display">
-          Winrate global
-        </h2>
-
-        <div class="stats-items">
-          <div class="stat">
-            <span class="stat-value font-mono">
-              {{ team.stats.global.wins }}
-            </span>
-            <span class="stat-label">Victoires</span>
-          </div>
-
-          <div class="stat">
-            <span class="stat-value font-mono">
-              {{ team.stats.global.losses }}
-            </span>
-            <span class="stat-label">Défaites</span>
-          </div>
-
-          <div class="stat">
-            <span class="stat-value font-mono accent">
-              {{ team.stats.global.winrate ?? "—" }}%
-            </span>
-            <span class="stat-label">Winrate</span>
-          </div>
+      <nav class="tab-row" aria-label="Sections de l’équipe">
+        <NuxtLink v-for="tab in tabs" :key="tab.value" :aria-current="active === tab.value ? 'true' : undefined"
+          :to="filters.to({ tab: tab.value === 'overview' ? undefined : tab.value })">{{ tab.label }}</NuxtLink>
+      </nav>
+      <template v-if="active === 'overview'">
+        <MetricGrid :definitions="profile.stats.definitions.filter((item) => initialDefinitions.includes(item.id))" :metrics="profile.stats.metrics" />
+        <div class="split-grid">
+          <section class="surface">
+            <h2>Effectif</h2>
+            <p v-if="profile.roster.source === 'lineup'" class="caption">Dernière composition observée<template v-if="profile.roster.date"> · {{ dateLabel(profile.roster.date) }}</template></p>
+            <p v-else-if="profile.roster.source === 'directory'" class="caption">Effectif renseigné dans l’annuaire</p>
+            <ul v-if="profile.roster.players.length" class="inline-list roster">
+              <li v-for="player in profile.roster.players" :key="player.key"><NuxtLink :to="entityPath('player', player.key)">{{ player.name }}</NuxtLink>
+                <span class="caption">{{ player.role ? roleLabels[player.role] : "Rôle à renseigner" }}</span></li>
+            </ul>
+            <p v-else class="caption">Aucun effectif renseigné.</p>
+          </section>
+          <section class="surface">
+            <h2>Forme récente</h2>
+            <ol v-if="profile.form.length" class="form-sequence">
+              <li v-for="item in [...profile.form].reverse()" :key="item.match.id">
+                <NuxtLink :to="fixturePath(item.match.id)" :class="item.result"
+                  :title="`${resultLabels[item.result]} · ${item.match.opponents.map((team) => team.name).join(' – ')}`"
+                  :aria-label="`${resultLabels[item.result]} · ${item.match.opponents.map((team) => team.name).join(' – ')}`">{{ item.result === "win" ? "V" : item.result === "loss" ? "D" : "N" }}</NuxtLink>
+              </li>
+            </ol>
+            <p v-else class="caption">Aucun résultat daté.</p>
+          </section>
         </div>
-      </div>
-    </div>
-
-    <section class="card" aria-labelledby="roster-title">
-      <h2 id="roster-title" class="font-display">Effectif</h2>
-      <p v-if="!team.players?.length" class="muted">Aucun joueur enregistré.</p>
-      <div v-else class="roster">
-        <NuxtLink v-for="p in team.players" :key="p.pageid" :to="`/joueurs/${p.pageid}`" class="player">
-          <span class="player-id font-display">{{ p.id }}</span>
-          <span class="player-name muted">{{ p.name }}</span>
-        </NuxtLink>
-      </div>
-    </section>
-
-    <section class="card" aria-labelledby="recent-matches-title">
-      <h2 id="recent-matches-title" class="font-display">Derniers matchs</h2>
-      <p v-if="!team.recentMatches?.length" class="muted">Aucun match récent.</p>
-      <ul v-else class="match-list">
-        <li v-for="m in team.recentMatches" :key="m.id">
-          <NuxtLink :to="`/matchs/${m.id}`" class="match-row">
-            <time class="font-mono" :datetime="m.date ?? undefined">
-              {{ m.date ? new Date(m.date).toLocaleDateString("fr-FR") : "—" }}
-            </time>
-            <span>{{ m.teams.join(" vs ") }}</span>
-            <span class="muted">{{ m.tournament }}</span>
-          </NuxtLink>
-        </li>
-      </ul>
-    </section>
-  </article>
-
-  <p v-else-if="error" class="muted">{{ error.message }}</p>
-  <article v-else class="team-page loading-page" aria-busy="true" aria-label="Chargement de l'équipe">
-    <header class="header">
-      <span class="loading-block loading-logo" aria-hidden="true"></span>
-      <div class="loading-heading" aria-hidden="true">
-        <span class="loading-block loading-title"></span>
-        <span class="loading-block loading-region"></span>
-      </div>
-    </header>
-
-    <div class="stats-row loading-stats" aria-hidden="true">
-      <div v-for="group in 2" :key="group" class="stats-group">
-        <span class="loading-block loading-stat-title"></span>
-        <div class="stats-items">
-          <span v-for="stat in 3" :key="stat" class="loading-stat">
-            <span class="loading-block loading-value"></span>
-            <span class="loading-block loading-label"></span>
-          </span>
+        <div class="split-grid">
+          <section><div class="section-heading"><h2>Dernier match</h2></div>
+            <MatchCard v-if="profile.latest" :match="profile.latest" /><DataState v-else message="Aucun match terminé avec une date." /></section>
+          <section><div class="section-heading"><h2>Prochain match</h2></div>
+            <MatchCard v-if="profile.upcoming" :match="profile.upcoming" /><DataState v-else message="Aucun match annoncé." /></section>
         </div>
-      </div>
-    </div>
-
-    <section v-for="section in 2" :key="section" class="card loading-card" aria-hidden="true">
-      <span class="loading-block loading-section-title"></span>
-      <span v-for="row in 3" :key="row" class="loading-block loading-row"></span>
-    </section>
-  </article>
+        <div class="split-grid">
+          <TrendBars title="Évolution Elo" :points="profile.elo" sample-unit="série" />
+          <TrendBars title="Victoires en série par saison" :points="[...profile.seasons].reverse().map((entry) => ({ label: entry.label, value: entry.rate, n: entry.games }))" sample-unit="série" percentage />
+        </div>
+      </template>
+      <template v-else-if="active === 'history'">
+        <div class="section-heading no-margin"><h2>Historique</h2><NuxtLink class="text-link" :to="{ path: '/matchs', query: { team: team.key, season: profile.season ?? undefined, status: 'all' } }">Calendrier complet →</NuxtLink></div>
+        <div v-if="profile.history.length" class="fixture-list"><MatchCard v-for="match in profile.history" :key="match.id" :match="match" /></div>
+        <DataState v-else message="Aucun match pour cette sélection." />
+        <BreakdownTable label="Saison" unit="Séries" :rows="profile.seasons" />
+      </template>
+      <template v-else-if="active === 'stats'">
+        <div class="split-grid">
+          <TrendBars v-if="!filters.value('patch')" title="Évolution Elo" :points="profile.elo" sample-unit="série" caption="Toutes compétitions, jusqu’à la fin de la période sélectionnée." />
+          <StatBars v-else title="Victoires par côté" :points="chartPoints(sides)" unit="percent" />
+          <StatBars title="Contrôle des objectifs" caption="Part des objectifs pris parmi les parties renseignées." :points="chartPoints(objectives)" unit="percent" />
+        </div>
+        <MetricGrid :definitions="profile.stats.definitions" :metrics="profile.stats.metrics" />
+      </template>
+      <BreakdownTable v-else-if="active === 'champions'" label="Champion" :rows="profile.champions" />
+    </template>
+  </div>
 </template>
 
 <style scoped>
-.team-page {
-  width: 100%;
-}
-.header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-h1 {
-  margin: 0 0 4px;
-  font-size: 28px;
-}
-.region {
-  color: var(--color-gold);
-  font-size: 13px;
-}
-
-.stats-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-  padding: 20px 0;
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: 24px;
-}
-
-.stats-group {
-  min-width: 0;
-}
-
-.stats-group + .stats-group {
-  border-left: 1px solid var(--border-subtle);
-  padding-left: 24px;
-}
-
-.stats-title {
-  margin: 0 0 16px;
-  font-size: 16px;
-}
-
-.stats-items {
-  display: flex;
-  gap: 32px;
-}
-
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.stat-value {
-  font-size: 26px;
-  font-weight: 700;
-}
-.stat-value.accent {
-  color: var(--accent);
-}
-.stat-label {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-.card {
-  margin-bottom: 20px;
-  padding: 24px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-}
-.card h2 {
-  margin: 0 0 16px;
-  font-size: 18px;
-}
-
-.roster {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 12px;
-}
-.player {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-raised);
-}
-.player-id {
-  font-size: 16px;
-  font-weight: 600;
-}
-.player-name {
-  font-size: 12px;
-}
-
-.match-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.match-row {
-  display: grid;
-  grid-template-columns: 90px 1fr auto;
-  gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: 13px;
-  color: var(--text-primary);
-}
-
-.muted {
-  color: var(--text-tertiary);
-  font-size: 14px;
-}
-
-.loading-page {
-  pointer-events: none;
-}
-
-.loading-block {
-  display: block;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-raised);
-  filter: blur(5px);
-  opacity: 0.72;
-  animation: loading-pulse 1.3s ease-in-out infinite alternate;
-}
-
-.loading-logo {
-  width: 64px;
-  height: 64px;
-}
-
-.loading-heading {
-  display: grid;
-  gap: 8px;
-}
-
-.loading-title {
-  width: 190px;
-  height: 28px;
-}
-
-.loading-region {
-  width: 72px;
-  height: 13px;
-}
-
-.loading-stat-title {
-  width: 120px;
-  height: 18px;
-  margin-bottom: 16px;
-}
-
-.loading-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.loading-value {
-  width: 42px;
-  height: 28px;
-}
-
-.loading-label {
-  width: 54px;
-  height: 12px;
-}
-
-.loading-card {
-  display: grid;
-  gap: 12px;
-}
-
-.loading-section-title {
-  width: 110px;
-  height: 20px;
-  margin-bottom: 4px;
-}
-
-.loading-row {
-  width: 100%;
-  height: 38px;
-}
-
-@keyframes loading-pulse {
-  from { opacity: 0.48; }
-  to { opacity: 0.9; }
-}
-
-@media (max-width: 640px) {
-  .stats-row {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-
-  .stats-group + .stats-group {
-    border-left: none;
-    border-top: 1px solid var(--border-subtle);
-    padding-left: 0;
-    padding-top: 20px;
-  }
-
-  .stats-items {
-    gap: 24px;
-  }
-
-  .card {
-    padding: 18px;
-  }
-
-  .match-row {
-    grid-template-columns: 1fr;
-    gap: 4px;
-  }
-}
+.entity-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.entity-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.roster li { display: flex; justify-content: space-between; gap: 10px; }
+.form-sequence { display: flex; flex-wrap: wrap; margin: 0; padding: 0; gap: 5px; list-style: none; }
+.form-sequence a { width: 31px; height: 31px; display: grid; place-items: center; font: 700 .8rem var(--font-mono); border-radius: 5px; border: 1px solid var(--border-strong); }
+.form-sequence .win { color: var(--accent-strong); }
+.form-sequence .loss { color: var(--text-secondary); }
 </style>

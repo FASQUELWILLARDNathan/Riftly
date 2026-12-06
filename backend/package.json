@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
-    "test": "node --import tsx --test src/middlewares/csrf.test.ts",
+    "test": "node --import tsx --test src/middlewares/csrf.test.ts src/modules/esports/esports.test.ts",
+    "esports:audit": "tsx src/scripts/audit-esports.ts",
+    "esports:import": "tsx src/scripts/import-esports.ts",
     "start": "node dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",

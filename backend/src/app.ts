@@ -11,6 +11,7 @@ import playersRoutes from "./modules/players/players.routes";
 import predictionsRoutes from "./modules/predictions/predictions.routes";
 import authRoutes from "./modules/auth/auth.routes";
 import usersRoutes from "./modules/users/users.routes";
+import esportsRoutes from "./modules/esports/esports.routes";
 
 export const app = express();
 
@@ -42,8 +43,11 @@ app.get("/api/assets/*", async (req, res, next) => {
 		if (!response.ok || !response.body) {
 			return res.status(response.status).end();
 		}
-		res.status(response.status);
 		const contentType = response.headers.get("content-type");
+		if (assetPath.startsWith("assets/teams/") && !contentType?.toLowerCase().startsWith("image/")) {
+			return res.status(502).end();
+		}
+		res.status(response.status);
 		if (contentType) res.type(contentType);
 		const buffer = Buffer.from(await response.arrayBuffer());
 		res.send(buffer);
@@ -58,6 +62,7 @@ app.use("/api/players", playersRoutes);
 app.use("/api/predictions", predictionsRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/users", usersRoutes);
+app.use("/api/esports", esportsRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -169,19 +169,19 @@ input:focus {
 button[type="submit"] {
   margin-top: 4px;
   padding: 10px;
-  background: var(--accent);
+  background: var(--brand);
   color: var(--accent-contrast);
-  border: none;
+  border: 1px solid var(--brand);
   border-radius: var(--radius-sm);
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--transition-fast);
+  transition: border-color var(--transition-fast);
   align-self: flex-start;
   padding-left: 20px;
   padding-right: 20px;
 }
 button[type="submit"]:hover {
-  background: var(--accent-strong);
+  border-color: var(--graphite);
 }
 button[type="submit"]:disabled {
   opacity: 0.6;
@@ -189,12 +189,12 @@ button[type="submit"]:disabled {
 }
 
 .error {
-  color: var(--color-loss);
+  color: var(--text-primary);
   font-size: 13px;
   margin: 0;
 }
 .success {
-  color: var(--color-win);
+  color: var(--accent-strong);
   font-size: 13px;
   margin: 0;
 }

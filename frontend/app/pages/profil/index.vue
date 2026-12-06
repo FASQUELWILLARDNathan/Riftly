@@ -90,7 +90,7 @@ onMounted(async () => {
       </p>
       <div v-else class="favorites">
         <NuxtLink v-for="t in profile.favoriteTeams" :key="t.pageid" :to="`/equipes/${t.pageid}`" class="favorite">
-          <img v-if="t.logourl" :src="t.logourl" :alt="t.name" class="favorite-logo" />
+          <TeamLogo v-bind="t" :size="30" />
           <span>{{ t.name }}</span>
         </NuxtLink>
       </div>
@@ -111,7 +111,7 @@ onMounted(async () => {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--accent);
+  background: var(--brand);
   color: var(--accent-contrast);
   font-size: 22px;
   font-weight: 700;
@@ -178,12 +178,6 @@ h1 {
   font-size: 13px;
   color: var(--text-primary);
 }
-.favorite-logo {
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-}
-
 .muted {
   color: var(--text-tertiary);
   font-size: 14px;

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useThemeStore } from "@/stores/theme";
 const theme = useThemeStore();
+const interactive = ref(false);
+onMounted(() => { interactive.value = true; });
 </script>
 
 <template>
-  <button class="toggle" @click="theme.toggle()" :aria-label="'Passer en mode ' + (theme.theme === 'dark' ? 'clair' : 'sombre')">
-    <span v-if="theme.theme === 'dark'">☀️</span>
-    <span v-else>🌙</span>
+  <button class="toggle" type="button" :disabled="!interactive" @click="theme.toggle()" :aria-label="'Passer en mode ' + (theme.theme === 'dark' ? 'clair' : 'sombre')">
+    <span aria-hidden="true">{{ theme.theme === "dark" ? "☼" : "◐" }}</span>
   </button>
 </template>
 
@@ -21,7 +22,7 @@ const theme = useThemeStore();
   background: var(--bg-surface);
   color: var(--text-primary);
   cursor: pointer;
-  font-size: 15px;
+  font-size: 19px;
   transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 .toggle:hover {

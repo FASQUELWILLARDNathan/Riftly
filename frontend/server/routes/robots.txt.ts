@@ -1,3 +1,6 @@
+import { defineEventHandler, setResponseHeader } from "h3";
+import { useRuntimeConfig } from "nitropack/runtime";
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig(event);
   const siteUrl = String(config.public.siteUrl).replace(/\/$/, "");

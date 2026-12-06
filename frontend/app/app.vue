@@ -10,17 +10,17 @@ configureApi(useRuntimeConfig().public.apiBase);
 const auth = useAuthStore();
 const theme = useThemeStore();
 
-useHead({
+useHead(() => ({
   htmlAttrs: { lang: "fr" },
   meta: [
-    { name: "theme-color", content: "#0b0e14" },
+    { name: "theme-color", content: theme.theme === "light" ? "#f8f1fc" : "#130b20" },
     { property: "og:site_name", content: "RiftData" },
     { property: "og:locale", content: "fr_FR" },
   ],
-});
+}));
 
 onMounted(() => {
-  theme.apply();
+  theme.restore();
   auth.checkSession();
 });
 </script>

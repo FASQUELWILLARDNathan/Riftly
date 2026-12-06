@@ -1,22 +1,7 @@
 import { prisma } from "../../lib/prisma";
-import { publicAssetUrl } from "../../lib/assets";
+import { publicTeam } from "../../lib/team-logos";
 import { extractTeamNames } from "../../lib/region";
 import { findObjectnamesInvolvingTeam } from "../matches/matches.service";
-
-function mapTeamAssetUrls<T extends {
-  logourl: string | null;
-  logodarkurl: string | null;
-  textlesslogourl: string | null;
-  textlesslogodarkurl: string | null;
-}>(team: T) {
-  return {
-    ...team,
-    logourl: publicAssetUrl(team.logourl),
-    logodarkurl: publicAssetUrl(team.logodarkurl),
-    textlesslogourl: publicAssetUrl(team.textlesslogourl),
-    textlesslogodarkurl: publicAssetUrl(team.textlesslogodarkurl),
-  };
-}
 
 function getMatchResult(
   match: { match2opponents: unknown; winner: string | null },
@@ -65,7 +50,7 @@ export async function searchTeams(query?: string, take = 100) {
     },
   });
 
-  return teams.map(mapTeamAssetUrls);
+  return teams.map(publicTeam);
 }
 
 export async function getTeamDetail(pageid: number) {
@@ -149,7 +134,7 @@ export async function getTeamDetail(pageid: number) {
   );
 
   return {
-    ...mapTeamAssetUrls(team),
+    ...publicTeam(team),
 
     stats: {
       currentYear: currentYearStats,
