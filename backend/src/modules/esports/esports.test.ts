@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../../lib/prisma";
+import { catalogue, invalidateCatalogue } from "./esports.repository";
 import { competitionOf } from "./competitions";
 import { buildRatings, forecast, ratingFor } from "./forecast";
 import { gamesOf } from "./games";
@@ -19,6 +22,48 @@ function row(changes: Partial<MatchRow> = {}): MatchRow {
     opponents: [{ name: "Alpha", score: -1 }, { name: "Bravo", score: -1 }], ...changes,
   };
 }
+
+test("le catalogue relit les matchs modifiés et conserve les données des matchs inchangés", async (context) => {
+  const first = { ...row({ objectname: "first", match2id: "first" }), revision: "1" };
+  const ongoing = { ...row({ objectname: "ongoing", match2id: "ongoing" }), revision: "1" };
+  const removed = { ...row({ objectname: "removed", match2id: "removed" }), revision: "1" };
+  let matches = [first, ongoing, removed];
+  const fullReads: (string[] | undefined)[] = [];
+  let versionReads = 0;
+
+  const schedules = prisma.esportsSchedule;
+  const findMany = schedules.findMany;
+  schedules.findMany = context.mock.fn(async () => []) as unknown as typeof findMany;
+  context.after(() => { schedules.findMany = findMany; });
+  context.mock.method(prisma, "$queryRaw", async (query: TemplateStringsArray, ...values: unknown[]) => {
+    const sql = Prisma.sql(query, ...values);
+    if (!sql.text.includes("FROM matches")) return [];
+    if (!sql.text.includes("AS bracket")) {
+      versionReads++;
+      return matches.map(({ objectname, revision }) => ({ objectname, revision }));
+    }
+    const ids = sql.values[0] as string[] | undefined;
+    fullReads.push(ids);
+    return ids ? matches.filter(({ objectname }) => ids.includes(objectname)) : matches;
+  });
+
+  const initial = await catalogue();
+  invalidateCatalogue();
+  const [refreshed, concurrent] = await Promise.all([catalogue(), catalogue()]);
+  assert.equal(refreshed, initial);
+  assert.equal(concurrent, initial);
+  assert.equal(versionReads, 1);
+
+  const added = { ...row({ objectname: "added", match2id: "added" }), revision: "1" };
+  matches = [first, { ...ongoing, revision: "2", finished: true, winner: "2" }, added];
+  invalidateCatalogue();
+  const updated = await catalogue();
+  assert.deepEqual(fullReads, [undefined, ["ongoing", "added"]]);
+  assert.equal(updated.originalMatches.get("first"), initial.originalMatches.get("first"));
+  assert.equal(updated.aliases.get("ongoing")?.winner, 1);
+  assert.ok(updated.aliases.has("added"));
+  assert.ok(!updated.aliases.has("removed"));
+});
 
 test("les quatre variantes du catalogue priment sur les images Liquipedia, sans repli externe", () => {
   const catalogTeam = {

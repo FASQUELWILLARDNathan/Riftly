@@ -11,8 +11,10 @@ const query = computed(() => ({
   league: props.league ?? filters.value("league"), season: props.season ?? filters.value("season"),
   type: type.value, role: type.value === "players" ? filters.value("role") : undefined,
 }));
-const { data, pending, error, refresh } = await useEsports<StatPage>("/stats", query);
-const { data: leagueList } = props.league ? { data: ref<Api<League[]>>() } : await useEsports<Api<League[]>>("/leagues");
+const [{ data, pending, error, refresh }, { data: leagueList }] = await Promise.all([
+  useEsports<StatPage>("/stats", query),
+  props.league ? { data: ref<Api<League[]>>() } : useEsports<Api<League[]>>("/leagues"),
+]);
 const term = ref(filters.value("q") ?? "");
 watch(() => filters.value("q"), (value) => { term.value = value ?? ""; });
 const min = ref(filters.value("min") ?? "1");

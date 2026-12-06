@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { canonicalLeague, leagues, textKey } from "./competitions";
@@ -39,51 +40,50 @@ export type TeamEntry = Omit<TeamRecord, "pageid"> & {
 
 const providersWithNames = new Set<string>(leagues.map(({ code }) => code));
 
-export async function readCatalogue() {
-  const [rows, teams, players, overrides] = await Promise.all([
-    prisma.$queryRaw<MatchRow[]>`
-      SELECT objectname, match2id, match2bracketid, pagename, tournament, series, section,
+type MatchVersion = { objectname: string; revision: string };
+type VersionedMatchRow = MatchRow & MatchVersion;
+
+function readMatchRows(ids?: string[]) {
+  const changed = ids ? Prisma.sql`AND objectname = ANY(${ids}::text[])` : Prisma.empty;
+  return prisma.$queryRaw<VersionedMatchRow[]>`
+      SELECT objectname, matches.xmin::text AS revision, match2id, match2bracketid, pagename, tournament, series, section,
         date, dateexact, status, finished, winner, walkover, resulttype, bestof, patch, iconurl, icondarkurl,
         match2bracketdata AS bracket,
-        match2games->0->'extradata'->>'dateexact' AS "firstDateExact",
-        match2games->0->>'date' AS "localDate",
+        first_game->'extradata'->>'dateexact' AS "firstDateExact",
+        first_game->>'date' AS "localDate",
         extradata->>'endedAt' AS "endedAt",
         CASE WHEN jsonb_typeof(match2games) = 'array' THEN jsonb_array_length(match2games) ELSE 0 END AS "gameCount",
         COALESCE((
-          SELECT jsonb_agg(jsonb_build_object(
+          SELECT json_agg(json_build_object(
             'name', o->'name', 'template', o->'template', 'score', o->'score', 'status', o->'status',
-            'teamtemplate', jsonb_build_object(
+            'teamtemplate', json_build_object(
               'page', o->'teamtemplate'->'page', 'name', o->'teamtemplate'->'name'
             ),
             'match2players', (
-              SELECT jsonb_agg(jsonb_build_object('name', p->'name', 'displayname', p->'displayname', 'role', p->'extradata'->'role') ORDER BY player_index)
+              SELECT json_agg(json_build_object('name', p->'name', 'displayname', p->'displayname', 'role', p->'extradata'->'role') ORDER BY player_index)
               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(o->'match2players') = 'array' THEN o->'match2players' ELSE '[]'::jsonb END)
                 WITH ORDINALITY AS roster(p, player_index)
             )
           ) ORDER BY side_index)
           FROM jsonb_array_elements(CASE WHEN jsonb_typeof(match2opponents) = 'array' THEN match2opponents ELSE '[]'::jsonb END)
             WITH ORDINALITY AS sides(o, side_index)
-        ), match2opponents) AS opponents
+        ), match2opponents::json) AS opponents
       FROM matches
-      WHERE lower(game) = 'leagueoflegends'
-    `,
-    prisma.$queryRaw<TeamRecord[]>`
-      SELECT pageid, name, pagename, template, region, status, logourl, logodarkurl,
-        textlesslogourl, textlesslogodarkurl, extradata->>'competesin' AS competition FROM team
-    `,
-    prisma.$queryRaw<PlayerRow[]>`
-      SELECT pageid::text, pagename, id, alternateid, name, nationality, teampagename,
-        teamtemplate, pageidteam, status, extradata->>'role' AS role
-      FROM players
-      WHERE game IS NULL OR game = '' OR lower(game) = 'leagueoflegends'
-    `,
-    prisma.esportsSchedule.findMany(),
-  ]);
-  const resolveTeam = teamLookup(teams);
-  const schedules = new Map(overrides.map((override) => [override.matchObjectId, override]));
-  const rawMatches = rows.map((row) => normalizeMatch(row, resolveTeam, schedules.get(row.objectname)));
-  const originalMatches = new Map(rawMatches.map((row) => [row.id, row]));
-  const { fixtures, aliases, members } = calendarFixtures(rawMatches);
+      CROSS JOIN LATERAL (SELECT match2games->0 AS first_game OFFSET 0) AS game_meta
+      WHERE lower(game) = 'leagueoflegends' ${changed}
+  `;
+}
+
+function readMatchVersions() {
+  // PostgreSQL changes the row version even when only the game payload is updated.
+  return prisma.$queryRaw<MatchVersion[]>`
+    SELECT objectname, xmin::text AS revision
+    FROM matches WHERE lower(game) = 'leagueoflegends'
+  `;
+}
+
+function buildCatalogue(originalMatches: Map<string, Fixture>, teams: TeamRecord[], players: PlayerRow[], resolveTeam: ReturnType<typeof teamLookup>) {
+  const { fixtures, aliases, members } = calendarFixtures([...originalMatches.values()]);
   fixtures.sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0) || a.id.localeCompare(b.id));
   const teamsByKey = new Map<string, TeamEntry>(teams.map((team) => {
     const key = String(team.pageid);
@@ -148,23 +148,95 @@ export async function readCatalogue() {
   return { fixtures, aliases, members, originalMatches, teamsByKey, teamMatches, playersByKey: knownPlayers, playerMatches, resolvePlayer };
 }
 
-export type Catalogue = Awaited<ReturnType<typeof readCatalogue>>;
-let cached: { expires: number; read: Promise<Catalogue> } | undefined;
+export type Catalogue = ReturnType<typeof buildCatalogue>;
+type Snapshot = {
+  data: Catalogue;
+  revisions: Map<string, string>;
+  matchContext: string;
+  playerContext: string;
+};
+
+const fingerprint = (values: unknown) => createHash("sha256").update(JSON.stringify(values)).digest("hex");
+
+async function loadSnapshot(previous?: Snapshot): Promise<Snapshot> {
+  const [teams, players, overrides, matches] = await Promise.all([
+    prisma.$queryRaw<TeamRecord[]>`
+      SELECT pageid, name, pagename, template, region, status, logourl, logodarkurl,
+        textlesslogourl, textlesslogodarkurl, extradata->>'competesin' AS competition FROM team
+      ORDER BY pageid
+    `,
+    prisma.$queryRaw<PlayerRow[]>`
+      SELECT pageid::text, pagename, id, alternateid, name, nationality, teampagename,
+        teamtemplate, pageidteam, status, extradata->>'role' AS role
+      FROM players
+      WHERE game IS NULL OR game = '' OR lower(game) = 'leagueoflegends'
+      ORDER BY players.pageid
+    `,
+    prisma.esportsSchedule.findMany({ orderBy: { matchObjectId: "asc" } }),
+    previous
+      ? readMatchVersions().then((versions) => ({ versions }))
+      : readMatchRows().then((rows) => ({ rows })),
+  ]);
+  const matchContext = fingerprint([teams, overrides]);
+  const playerContext = fingerprint(players);
+  const versions = "versions" in matches ? matches.versions : undefined;
+  const reusable = previous?.matchContext === matchContext ? previous : undefined;
+  const changed = reusable && versions?.filter(({ objectname, revision }) => reusable.revisions.get(objectname) !== revision);
+  if (reusable && versions && changed?.length === 0 && versions.length === reusable.revisions.size && reusable.playerContext === playerContext) {
+    return reusable;
+  }
+
+  const rows = "rows" in matches ? matches.rows
+    : changed?.length === 0 ? []
+    : await readMatchRows(changed?.map(({ objectname }) => objectname));
+  const byId = new Map(rows.map((row) => [row.objectname, row]));
+  const originalMatches = new Map<string, Fixture>();
+  const revisions = new Map<string, string>();
+  const resolveTeam = teamLookup(teams);
+  const schedules = new Map(overrides.map((override) => [override.matchObjectId, override]));
+  for (const { objectname, revision } of (reusable && versions) || rows) {
+    const row = byId.get(objectname);
+    if (row) {
+      revisions.set(objectname, row.revision);
+      originalMatches.set(objectname, normalizeMatch(row, resolveTeam, schedules.get(objectname)));
+    } else if (reusable?.revisions.get(objectname) === revision) {
+      revisions.set(objectname, revision);
+      originalMatches.set(objectname, reusable.data.originalMatches.get(objectname)!);
+    }
+  }
+  return { data: buildCatalogue(originalMatches, teams, players, resolveTeam), revisions, matchContext, playerContext };
+}
+
+export async function readCatalogue() {
+  return (await loadSnapshot()).data;
+}
+
+let snapshot: Snapshot | undefined;
+let generation = 0;
+let expires = 0;
+let loading: { generation: number; read: Promise<Snapshot> } | undefined;
 
 export function invalidateCatalogue() {
-  cached = undefined;
+  generation++;
+  expires = 0;
 }
 
 export async function catalogue() {
-  if (cached && Date.now() < cached.expires) return cached.read;
-  const read = readCatalogue();
-  cached = { expires: Date.now() + 60_000, read };
-  try {
-    return await read;
-  } catch (error) {
-    if (cached?.read === read) cached = undefined;
-    throw error;
+  const requiredGeneration = generation;
+  if (loading && loading.generation < requiredGeneration) {
+    await loading.read.catch(() => undefined);
   }
+  if (snapshot && Date.now() < expires) return snapshot.data;
+  if (!loading) {
+    const started = generation;
+    const read = loadSnapshot(snapshot).then((next) => {
+      snapshot = next;
+      if (started === generation) expires = Date.now() + 60_000;
+      return next;
+    }).finally(() => { loading = undefined; });
+    loading = { generation: started, read };
+  }
+  return (await loading.read).data;
 }
 
 export function resolveFixture(data: Catalogue, id: string) {
