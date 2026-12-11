@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Fixture } from "~/api/esports";
-import { fixturePath, fixtureScore, fixtureTime, states } from "~/utils/esports";
+import { dayLabel, fixturePath, fixtureScore, fixtureTime, states } from "~/utils/esports";
 
-const props = defineProps<{ match: Fixture; showMedia?: boolean }>();
+const props = defineProps<{ match: Fixture; showMedia?: boolean; showDate?: boolean }>();
 const score = computed(() => fixtureScore(props.match));
 const links = computed(() => props.match.state === "finished" && props.match.vods?.length
   ? props.match.vods : props.match.streams?.length ? props.match.streams : props.match.vods);
@@ -25,8 +25,9 @@ const links = computed(() => props.match.state === "finished" && props.match.vod
         <span v-if="score" class="row-score font-mono">{{ score[0] }}<span>–</span>{{ score[1] }}</span>
         <span v-else class="row-score pending-score">vs</span>
       </div>
-      <div class="card-status">
+      <div class="card-status" :class="{ 'with-date': showDate && match.day }">
         <span class="match-status" :class="match.state">{{ states[match.state] }}</span>
+        <time v-if="showDate && match.day" class="match-date font-mono" :datetime="match.day">{{ dayLabel(match.day, true) }}</time>
         <span class="time font-mono"><span v-if="match.bestOf">BO{{ match.bestOf }} · </span>
           <time v-if="match.date && match.datePrecision !== 'day'" :datetime="match.date">{{ match.datePrecision === "indicative" ? "≈ " : "" }}{{ fixtureTime(match) }}</time>
           <span v-else>{{ fixtureTime(match) }}</span>
@@ -56,14 +57,15 @@ const links = computed(() => props.match.state === "finished" && props.match.vod
 .row-score span { margin-inline: 3px; color: var(--text-tertiary); }
 .pending-score { color: var(--text-tertiary); font: 500 .73rem/1 var(--font-mono); text-transform: uppercase; }
 .card-status { text-align: right; justify-items: end; }
-.card-status .match-status, .time { font-size: .66rem; }
-.time { color: var(--text-secondary); }
+.card-status .match-status, .match-date, .time { font-size: .66rem; }
+.match-date, .time { color: var(--text-secondary); }
 .media { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0 12px 8px; }
 .media a { color: var(--accent-strong); font-size: .72rem; }
 .media a:hover { text-decoration: underline; }
 @container (max-width: 510px) {
   .card-link { grid-template-columns: minmax(68px, 1fr) minmax(120px, 1fr); min-height: 68px; gap: 5px 8px; padding-inline: 9px; }
   .card-status { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; }
+  .card-status.with-date { flex-wrap: wrap; row-gap: 3px; }
   .matchup { grid-row: 2; grid-column: 1/-1; }
   .meta-detail { display: none; }
 }

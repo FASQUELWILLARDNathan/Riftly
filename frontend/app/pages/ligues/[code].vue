@@ -69,12 +69,12 @@ useSeoMeta({ title: () => `${hub.value?.league.label ?? "Ligue"} · RiftData`, d
         <div class="split-grid">
           <section>
             <div class="section-heading"><h2>À l’affiche</h2><NuxtLink class="text-link" :to="filters.to({ tab: 'calendar' })">Calendrier →</NuxtLink></div>
-            <div v-if="hub.next.length" class="fixture-list"><MatchCard v-for="match in hub.next" :key="match.id" :match="match" /></div>
+            <div v-if="hub.next.length" class="fixture-list"><MatchCard v-for="match in hub.next" :key="match.id" :match="match" show-date /></div>
             <DataState v-else message="Aucun match programmé sur la période sélectionnée." />
           </section>
           <section>
             <div class="section-heading"><h2>Derniers résultats</h2><NuxtLink class="text-link" :to="filters.to({ tab: 'results' })">Résultats →</NuxtLink></div>
-            <div v-if="hub.results.length" class="fixture-list"><MatchCard v-for="match in hub.results" :key="match.id" :match="match" /></div>
+            <div v-if="hub.results.length" class="fixture-list"><MatchCard v-for="match in hub.results" :key="match.id" :match="match" show-date /></div>
             <DataState v-else message="Aucun résultat publié dans ce périmètre." />
           </section>
         </div>
