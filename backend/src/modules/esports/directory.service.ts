@@ -7,7 +7,7 @@ import { catalogue, type Catalogue } from "./esports.repository";
 import { availableAt, ratingFor, ratingTrend, ratingsFor } from "./forecast";
 import { endOfDay, stateOf, type Fixture } from "./match-data";
 import {
-  breakdown, definitions, metricsFor, newestFirst, playerMetrics, playerTrend, seriesFor,
+  breakdown, definitions, metricsFor, newestFirst, playerChampions, playerMetrics, playerTrend, seriesFor,
   teamMetrics, type Metric, type PlayerGame, type TeamSample,
 } from "./stats";
 import { scopedSamples } from "./samples";
@@ -16,6 +16,7 @@ type DirectoryOptions = { league?: string; q?: string; team?: string; role?: str
 type StatsOptions = Scope & { type: "players" | "teams"; role?: string; patch?: string; min: number; sort?: string;
   direction: "asc" | "desc"; page: number; limit: number; q?: string };
 type ProfileScope = Scope & { patch?: string; role?: string };
+type PerformanceScope = ProfileScope & { league: string; min: number; q?: string };
 
 function matchesSearch(query: string | undefined, ...labels: (string | null)[]) {
   const terms = textKey(query ?? "");
@@ -80,6 +81,34 @@ function selectPlayerGames(games: PlayerGame[], scope: ProfileScope) {
   return games.filter((game) => (!scope.role || game.player.role === scope.role) && (!scope.patch || game.game.patch === scope.patch));
 }
 
+function playerStatSamples(data: Catalogue, players: Map<string, PlayerGame[]>, scope: ProfileScope,
+  options: { min: number; q?: string }) {
+  const rows = [];
+  for (const [key, games] of players) {
+    const selected = selectPlayerGames(games, scope);
+    if (!selected.length || selected.length < options.min) continue;
+    const player = data.playersByKey.get(key);
+    const name = player?.name ?? newestFirst(selected)[0].player.name;
+    if (!matchesSearch(options.q, name, player?.fullName ?? null)) continue;
+    const teams = [...new Set(selected.map((game) => game.teamName))];
+    rows.push({ key, name, context: teams.join(" · "), games: selected });
+  }
+  return rows;
+}
+
+const performanceMeasures = ["kda", "damageMin", "goldMin", "csMin", "kp", "visionMin", "winRate"]
+  .flatMap((id) => playerMetrics.filter((measure) => measure.id === id));
+
+export async function playerPerformance(options: PerformanceScope) {
+  const data = await catalogue();
+  const scope = activeScope(data.fixtures, options);
+  const samples = await scopedSamples(data, scope);
+  const players = playerStatSamples(data, samples.players, scope, options).map(({ games, ...row }) => ({
+    ...row, games: games.length, metrics: metricsFor(performanceMeasures, games),
+  }));
+  return { players, definitions: definitions(performanceMeasures) };
+}
+
 export async function leaderboard(options: StatsOptions, now = new Date()) {
   const data = await catalogue();
   const scope = activeScope(data.fixtures, options);
@@ -89,15 +118,8 @@ export async function leaderboard(options: StatsOptions, now = new Date()) {
   const rows: { key: string; name: string; context: string | null; metrics: Record<string, Metric> }[] = [];
 
   if (options.type === "players") {
-    for (const [key, games] of samples.players) {
-      const selected = selectPlayerGames(games, scope);
-      if (!selected.length || selected.length < options.min) continue;
-      const player = data.playersByKey.get(key);
-      const recent = newestFirst(selected)[0];
-      const name = player?.name ?? recent.player.name;
-      if (!matchesSearch(options.q, name, player?.fullName ?? null)) continue;
-      const teams = [...new Set(selected.map((game) => game.teamName))];
-      rows.push({ key, name, context: teams.join(" · "), metrics: metricsFor(playerMetrics, selected) });
+    for (const { games, ...row } of playerStatSamples(data, samples.players, scope, options)) {
+      rows.push({ ...row, metrics: metricsFor(playerMetrics, games) });
     }
   } else {
     const end = atEnd(matches, scope, now);
@@ -188,7 +210,7 @@ export async function playerProfile(key: string, filters: ProfileScope) {
   return {
     player, season: scope.season ?? null, seasons: optionsFor(all).seasons, history: [...history.values()],
     stats: { definitions: definitions(playerMetrics), metrics: metricsFor(playerMetrics, games), patches: sample.patches },
-    champions: breakdown(games, (game) => game.player.champion), trend: playerTrend(games),
+    champions: playerChampions(games), trend: playerTrend(games),
     splits: {
       minimum, roles: breakdown(games, (game) => game.player.role, minimum),
       sides: breakdown(games, (game) => game.side.side, minimum),

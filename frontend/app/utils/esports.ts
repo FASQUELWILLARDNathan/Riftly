@@ -58,3 +58,15 @@ export function metricValue(value: number, unit: Definition["unit"]) {
 export function metricText(metric: Metric | undefined, unit: Definition["unit"]) {
   return metric?.value == null ? "Donnée indisponible" : metricValue(metric.value, unit);
 }
+
+const championImageIds: Record<string, string> = {
+  belveth: "Belveth", chogath: "Chogath", kaisa: "Kaisa", khazix: "Khazix",
+  leblanc: "Leblanc", wukong: "MonkeyKing", nunuwillump: "Nunu",
+  renataglasc: "Renata", velkoz: "Velkoz",
+};
+
+export function championIconUrl(name: string) {
+  const compact = name.replace(/[^a-z0-9]/gi, "");
+  const id = championImageIds[compact.toLowerCase()] ?? compact;
+  return `https://ddragon.leagueoflegends.com/cdn/16.24.1/img/champion/${id}.png`;
+}

@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { esportsMatch, homeDashboard, leagueDirectory, listCalendar } from "./calendar.service";
 import { catalogue } from "./esports.repository";
-import { comparison, leaderboard, leagueHub, playerDirectory, playerProfile, searchDirectory, teamDirectory, teamProfile } from "./directory.service";
+import { comparison, leaderboard, leagueHub, playerDirectory, playerPerformance, playerProfile, searchDirectory, teamDirectory, teamProfile } from "./directory.service";
 import { forecastingBoard, forecastHistory, publishedPrediction } from "./forecast.service";
 
 const router = Router();
@@ -22,11 +22,15 @@ const paging = z.object({
 const directory = paging.extend({ league: code.optional(), team: key.optional(), key: key.optional(), role: role.optional(), q: z.string().trim().max(100).optional() }).strict();
 const profile = scope.extend({ role: role.optional(), patch: key.optional() }).strict().refine(range, "Période invalide");
 const shared = scope.merge(paging).strict().refine(range, "Période invalide");
-const stats = scope.merge(paging).extend({
-  type: z.enum(["players", "teams"]).default("players"), role: role.optional(), patch: key.optional(),
-  min: z.coerce.number().int().min(0).max(100_000).default(1), sort: key.optional(),
-  direction: z.enum(["asc", "desc"]).default("desc"), q: z.string().trim().max(100).optional(),
+const statsScope = scope.extend({
+  role: role.optional(), patch: key.optional(), min: z.coerce.number().int().min(0).max(100_000).default(1),
+  q: z.string().trim().max(100).optional(),
+});
+const stats = statsScope.merge(paging).extend({
+  type: z.enum(["players", "teams"]).default("players"), sort: key.optional(),
+  direction: z.enum(["asc", "desc"]).default("desc"),
 }).strict().refine(range, "Période invalide");
+const performance = statsScope.extend({ league: code }).strict().refine(range, "Période invalide");
 const calendar = scope.merge(paging).extend({
   team: key.optional(), status: z.enum(["all", "upcoming", "live", "finished", "postponed", "cancelled", "unconfirmed"]).default("upcoming"),
 }).strict().refine(range, "Période invalide");
@@ -60,6 +64,7 @@ router.get("/compare", send((req) => {
   return comparison(type, first, second, scope);
 }));
 router.get("/stats", send((req) => leaderboard(stats.parse(req.query)), false));
+router.get("/stats/player-performance", send((req) => playerPerformance(performance.parse(req.query))));
 router.get("/forecasts", send((req) => {
   const { page, limit, ...scope } = shared.parse(req.query);
   return forecastingBoard(scope, page, limit);

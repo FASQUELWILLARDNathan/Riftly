@@ -92,7 +92,9 @@ export type Metric = { value: number | null; n: number; denominator?: number };
 export type MetricSet = { definitions: Definition[]; metrics: Record<string, Metric>; patches: string[] };
 export type StatRow = { key: string; name: string; context: string | null; metrics: Record<string, Metric> };
 export type StatPage = Page<StatRow> & { season: number | null; options: Facets; definitions: Definition[]; sort: string };
+export type PlayerPerformance = { players: (StatRow & { games: number })[]; definitions: Definition[] };
 export type SplitResult = { label: string; wins: number; losses: number; games: number; rate: number | null };
+export type ChampionStats = SplitResult & { metrics: Record<string, Metric> };
 export type ChartPoint = { label: string; value: number | null; n: number };
 export type SearchResult = { key: string; type: "team" | "player" | "league"; name: string; context: string | null };
 
@@ -116,7 +118,7 @@ export interface PlayerProfile {
   seasons: number[];
   history: { season: number | null; teamKey: string; teamName: string; role: Role | null; series: number }[];
   stats: MetricSet;
-  champions: SplitResult[];
+  champions: ChampionStats[];
   trend: SplitResult[];
   splits: { minimum: number; roles: SplitResult[]; sides: SplitResult[]; phases: SplitResult[]; patches: SplitResult[] };
   recent: { matchId: string; number: number; date: string | null; tournament: string | null; patch: string | null;

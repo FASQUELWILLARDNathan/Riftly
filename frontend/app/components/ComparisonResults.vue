@@ -1,17 +1,24 @@
 <script setup lang="ts">
 import type { Api, Definition, EntityType, Role, StatRow } from "~/api/esports";
 import { dateLabel, metricText, roleLabels } from "~/utils/esports";
+import { betterPlayer } from "~/utils/player-comparison";
 
 const props = defineProps<{ type: EntityType }>();
 const filters = useEsportsFilters();
-type Comparison = { entries: StatRow[]; definitions: Definition[]; scope: { season?: number; role?: Role; from?: string; to?: string } };
+type Entry = Pick<StatRow, "key" | "name" | "metrics">;
+type Comparison = { entries: Entry[]; definitions: Definition[]; scope: { season?: number; role?: Role; from?: string; to?: string } };
 const { data, pending, error, refresh } = await useEsports<Api<Comparison>>("/compare", () => ({
   type: props.type, ...filters.query(["first", "second", "season", "from", "to", "role"]),
 }));
 const result = computed(() => data.value?.data);
 const featured = computed(() => props.type === "teams" ? ["seriesWinRate", "winRate", "elo", "goldMin"] : ["winRate", "kda", "goldMin", "damageMin"]);
-function valueFor(entry: StatRow, definition: Definition) { return entry.metrics[definition.id]?.value ?? null; }
-function width(entry: StatRow, definition: Definition) {
+const best = computed(() => {
+  const comparison = result.value;
+  if (props.type !== "players" || !comparison) return {};
+  return Object.fromEntries(comparison.definitions.map(({ id }) => [id, betterPlayer(id, comparison.entries)]));
+});
+function valueFor(entry: Entry, definition: Definition) { return entry.metrics[definition.id]?.value ?? null; }
+function width(entry: Entry, definition: Definition) {
   const maximum = Math.max(0, ...(result.value?.entries ?? []).map((item) => Math.abs(valueFor(item, definition) ?? 0)));
   return maximum ? `${100 * Math.abs(valueFor(entry, definition) ?? 0) / maximum}%` : "0%";
 }
@@ -37,15 +44,23 @@ function width(entry: StatRow, definition: Definition) {
       </section>
     </div>
     <div class="table-wrap" tabindex="0" aria-label="Toutes les métriques du comparatif">
-      <table class="data-table">
+      <table class="data-table" :class="{ 'player-comparison': type === 'players' }">
         <thead><tr><th scope="col">Métrique</th><th v-for="entry in result.entries" :key="entry.key" scope="col">{{ entry.name }}</th></tr></thead>
         <tbody><tr v-for="definition in result.definitions" :key="definition.id">
           <th scope="row" :title="definition.formula">{{ definition.label }}</th>
-          <td v-for="entry in result.entries" :key="entry.key">{{ metricText(entry.metrics[definition.id], definition.unit) }}
-            <small v-if="entry.metrics[definition.id]?.value != null" class="caption"> · n={{ entry.metrics[definition.id]!.n }}</small></td>
+          <td v-for="entry in result.entries" :key="entry.key">
+            <strong v-if="best[definition.id] === entry.key" class="best-value">
+              {{ metricText(entry.metrics[definition.id], definition.unit) }}<span class="visually-hidden"> (meilleure valeur)</span>
+            </strong>
+            <span v-else-if="type === 'players' && valueFor(entry, definition) === null" class="quiet"
+              title="Donnée indisponible" aria-label="Donnée indisponible">—</span>
+            <template v-else>{{ metricText(entry.metrics[definition.id], definition.unit) }}</template>
+            <small v-if="type === 'teams' && entry.metrics[definition.id]?.value != null" class="caption"> · n={{ entry.metrics[definition.id]!.n }}</small>
+          </td>
         </tr></tbody>
       </table>
     </div>
+    <MetricDefinitions v-if="type === 'players'" :definitions="result.definitions" />
   </template>
 </template>
 
@@ -54,4 +69,10 @@ function width(entry: StatRow, definition: Definition) {
 .comparison-bar .bar { grid-column: 1/-1; height: 6px; background: var(--bg-surface-raised); border-radius: 5px; overflow: hidden; }
 .comparison-bar i { display: block; height: 100%; background: var(--accent-strong); }
 .comparison-bar i.second { background: var(--text-secondary); }
+.best-value { color: var(--accent-strong); }
+@media (max-width: 640px) {
+  .player-comparison { table-layout: fixed; }
+  .player-comparison th:first-child { width: 42%; }
+  .player-comparison :is(th, td) { white-space: normal; overflow-wrap: anywhere; padding-inline: 8px; }
+}
 </style>

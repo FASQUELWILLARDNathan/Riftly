@@ -95,7 +95,7 @@ useSeoMeta({ title: () => `${player.value?.name ?? "Joueur"} · RiftData`, descr
           </div>
         </section>
       </template>
-      <BreakdownTable v-else-if="active === 'champions'" label="Champion" :rows="profile.champions" />
+      <PlayerChampionTable v-else-if="active === 'champions'" :rows="profile.champions" />
       <section v-else-if="active === 'history'">
         <div class="section-heading"><h2>Compositions historiques</h2><span class="caption">Séries avec joueur renseigné</span></div>
         <div v-if="profile.history.length" class="table-wrap" tabindex="0" aria-label="Compositions historiques">

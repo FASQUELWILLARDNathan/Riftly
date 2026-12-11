@@ -80,7 +80,7 @@ function timeStat(timeline: Record<string, unknown>, minute: number, attribute: 
 }
 
 const playerAverage = (id: string, label: string, key: keyof Pick<GamePlayer, "kills" | "deaths" | "assists" | "cs" | "gold" | "damage">) =>
-  metric<PlayerGame[]>(id, label, "number", `Somme ${label.toLowerCase()} divisée par le nombre de parties couvertes.`,
+  metric<PlayerGame[]>(id, label, "number", "Moyenne des valeurs renseignées par partie.",
     (games) => mean(games, (game) => game.player[key]));
 const playerRate = (id: string, label: string, key: "cs" | "gold" | "damage" | "vision") =>
   metric<PlayerGame[]>(id, label, "number", "Total sur les parties couvertes divisé par leur durée cumulée, en minutes.",
@@ -100,6 +100,13 @@ const playerDelta = (minute: number, key: "gold" | "cs" | "xp", label: string) =
       return opponent ? difference(timeStat(game.player.timeline, minute, key), timeStat(opponent.timeline, minute, key)) : null;
     }));
 
+const playerCombatMetrics = [
+  metric<PlayerGame[]>("kda", "KDA", "number", "(Kills + assists) ÷ max(1, morts), sur les parties avec les trois valeurs.", (games) => kda(games, (game) => game.player)),
+  playerAverage("kpg", "Kills par partie", "kills"),
+  playerAverage("dpg", "Morts par partie", "deaths"),
+  playerAverage("apg", "Assists par partie", "assists"),
+];
+
 export const playerMetrics = [
   metric<PlayerGame[]>("games", "Parties", "number", "Parties terminées avec participation identifiée.", (games) => total(games, () => 1)),
   metric<PlayerGame[]>("wins", "Victoires", "number", "Parties gagnées parmi les participations identifiées.", (games) => results(games, (game) => game.won, true)),
@@ -108,10 +115,7 @@ export const playerMetrics = [
   playerTotal("kills", "Kills", "kills"),
   playerTotal("deaths", "Morts", "deaths"),
   playerTotal("assists", "Assists", "assists"),
-  metric<PlayerGame[]>("kda", "KDA", "number", "(Kills + assists) ÷ max(1, morts), sur les parties avec les trois valeurs.", (games) => kda(games, (game) => game.player)),
-  playerAverage("kpg", "Kills par partie", "kills"),
-  playerAverage("dpg", "Morts par partie", "deaths"),
-  playerAverage("apg", "Assists par partie", "assists"),
+  ...playerCombatMetrics,
   metric<PlayerGame[]>("kp", "Participation aux kills", "percent", "(Kills + assists) ÷ kills de l’équipe, sur les parties avec au moins un kill d’équipe.",
     (games) => ratio(games, (game) => added(game.player.kills, game.player.assists), (game) => game.side.kills)),
   playerShare("killShare", "Part des kills", "kills"),
@@ -258,20 +262,34 @@ export function newestFirst<T extends TeamGame>(games: T[]) {
     || a.match.id.localeCompare(b.match.id) || b.game.number - a.game.number);
 }
 
-export function breakdown<T extends TeamGame>(games: T[], value: (game: T) => string | null, minimum = 1) {
-  const groups = new Map<string, { label: string; games: number; wins: number; losses: number }>();
+function groupedGames<T extends TeamGame>(games: T[], value: (game: T) => string | null) {
+  const groups = new Map<string, T[]>();
   for (const game of games) {
     const label = value(game);
     if (!label) continue;
-    const stat = groups.get(label) ?? { label, games: 0, wins: 0, losses: 0 };
-    stat.games++;
-    if (game.won) stat.wins++;
-    else stat.losses++;
-    groups.set(label, stat);
+    const group = groups.get(label) ?? [];
+    group.push(game);
+    groups.set(label, group);
   }
-  return [...groups.values()].filter((group) => group.games >= minimum)
-    .map((group) => ({ ...group, rate: 100 * group.wins / group.games }))
+  return groups;
+}
+
+function breakdownRows<T extends TeamGame>(groups: Map<string, T[]>, minimum: number) {
+  return [...groups.entries()].filter(([, games]) => games.length >= minimum)
+    .map(([label, games]) => {
+      const wins = games.filter((game) => game.won).length;
+      return { label, games: games.length, wins, losses: games.length - wins, rate: 100 * wins / games.length };
+    })
     .sort((a, b) => b.games - a.games || a.label.localeCompare(b.label));
+}
+
+export function breakdown<T extends TeamGame>(games: T[], value: (game: T) => string | null, minimum = 1) {
+  return breakdownRows(groupedGames(games, value), minimum);
+}
+
+export function playerChampions(games: PlayerGame[]) {
+  const groups = groupedGames(games, (game) => game.player.champion);
+  return breakdownRows(groups, 1).map((row) => ({ ...row, metrics: metricsFor(playerCombatMetrics, groups.get(row.label)!) }));
 }
 
 export function playerTrend(games: PlayerGame[]) {

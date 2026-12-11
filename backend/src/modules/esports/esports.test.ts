@@ -8,7 +8,7 @@ import { bracketsFor } from "./brackets";
 import { buildRatings, forecast, ratingFor } from "./forecast";
 import { gamesOf } from "./games";
 import { calendarFixtures, dayOf, endOfDay, normalizeMatch, orientFor, stateOf, teamLookup, type MatchRow } from "./match-data";
-import { metricsFor, playerMetrics, seriesFor, teamMetrics, type PlayerGame } from "./stats";
+import { metricsFor, playerChampions, playerMetrics, seriesFor, teamMetrics, type PlayerGame } from "./stats";
 import { publicTeam } from "../../lib/team-logos";
 
 const resolve = teamLookup([]);
@@ -230,6 +230,13 @@ test("les résultats importés et les dénominateurs restent distincts des parti
   assert.deepEqual(individual.csMin, { value: 4, n: 1, denominator: 30 });
   assert.deepEqual(individual.kp, { value: 100 * (10 / 12), n: 1, denominator: 12 });
   assert.deepEqual(individual.visionMin, { value: null, n: 0 });
+  const partialGame = { ...observation, game: { ...game, number: 2 }, won: false,
+    player: { ...player, kills: 2, deaths: 3, assists: null } };
+  const champions = playerChampions([observation, partialGame, { ...observation, player: { ...player, champion: null } }]);
+  assert.deepEqual(champions, [{
+    label: "Ahri", games: 2, wins: 1, losses: 1, rate: 50,
+    metrics: { kda: { value: 10, n: 1 }, kpg: { value: 3, n: 2 }, dpg: { value: 1.5, n: 2 }, apg: { value: 6, n: 1 } },
+  }]);
   const team = metricsFor(teamMetrics, { games: [observation], series: seriesFor([fixture], "wiki:alpha") });
   assert.equal(team.series.value, 1);
   assert.equal(team.games.value, 2);

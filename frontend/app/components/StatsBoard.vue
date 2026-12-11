@@ -6,11 +6,12 @@ const props = defineProps<{ league?: string; season?: number | null }>();
 const filters = useEsportsFilters();
 const type = computed<EntityType>(() => filters.value("type") === "teams" ? "teams" : "players");
 const key = computed(() => type.value === "teams" ? "team" : "player");
-const query = computed(() => ({
-  ...filters.query(["season", "split", "phase", "patch", "from", "to", "min", "page", "sort", "direction", "q"]),
-  league: props.league ?? filters.value("league"), season: props.season ?? filters.value("season"),
-  type: type.value, role: type.value === "players" ? filters.value("role") : undefined,
+const scope = computed(() => ({
+  ...filters.query(["split", "phase", "patch", "from", "to", "min", "q"]),
+  league: props.league ?? filters.value("league"), season: filters.value("season") ?? props.season ?? undefined,
+  role: type.value === "players" ? filters.value("role") : undefined,
 }));
+const query = computed(() => ({ ...scope.value, ...filters.query(["page", "sort", "direction"]), type: type.value }));
 const [{ data, pending, error, refresh }, { data: leagueList }] = await Promise.all([
   useEsports<StatPage>("/stats", query),
   props.league ? { data: ref<Api<League[]>>() } : useEsports<Api<League[]>>("/leagues"),
@@ -82,7 +83,8 @@ function sort(id: string) {
       </form>
     </div>
 
-    <StatBars v-if="data && !error && data.pagination.total" :points="chartPoints" :unit="chartMetric?.unit" :pending="pending"
+    <PlayerPerformanceCharts v-if="type === 'players' && scope.league" :scope="scope" />
+    <StatBars v-else-if="data && !error && data.pagination.total" :points="chartPoints" :unit="chartMetric?.unit" :pending="pending"
       :title="type === 'teams' ? 'Comparatif des équipes' : 'Comparatif des joueurs'"
       :caption="`Page ${data.pagination.page} · jusqu’à six valeurs, dans l’ordre du tableau`">
       <template #controls>
@@ -101,6 +103,12 @@ function sort(id: string) {
     <template v-else>
       <div class="tool-row">
         <span class="caption">{{ data.pagination.total }} {{ type === 'teams' ? 'équipes' : 'joueurs' }}<template v-if="data.season"> · Saison {{ data.season }}</template></span>
+        <label v-if="type === 'players' && scope.league" class="field table-sort">
+          <span>Trier le tableau par</span>
+          <select class="filter-input" :value="data.sort" @change="filters.set({ sort: ($event.target as HTMLSelectElement).value, direction: 'desc' })">
+            <option v-for="definition in data.definitions" :key="definition.id" :value="definition.id">{{ definition.label }}</option>
+          </select>
+        </label>
         <details class="columns">
           <summary class="btn">Colonnes</summary>
           <div class="column-menu">
@@ -133,12 +141,7 @@ function sort(id: string) {
         </table>
       </div>
       <p class="caption no-margin">n indique le nombre d’observations utilisé pour la métrique. « — » indique une donnée indisponible.</p>
-      <details class="definitions">
-        <summary>Définitions des métriques</summary>
-        <dl><template v-for="column in data.definitions" :key="column.id">
-          <dt>{{ column.label }}</dt><dd>{{ column.formula }}</dd>
-        </template></dl>
-      </details>
+      <MetricDefinitions :definitions="data.definitions" />
     </template>
     <PaginationBar v-if="data && !error" :pagination="data.pagination" />
   </section>
@@ -148,10 +151,11 @@ function sort(id: string) {
 .stats-board { display: grid; min-width: 0; gap: 14px; }
 .chart-control { max-width: 100%; }
 .tool-row, .filter-form { display: flex; min-width: 0; align-items: center; gap: 6px; justify-content: space-between; }
-.tool-row { padding-top: 9px; border-top: 1px solid var(--border-strong); }
+.tool-row { flex-wrap: wrap; align-items: end; padding-top: 9px; border-top: 1px solid var(--border-strong); }
+.table-sort { margin-left: auto; }
 .min-input { min-width: 0; width: 70px; }
 .columns { position: relative; }
-.columns :is(summary, label), .definitions summary { cursor: pointer; }
+.columns :is(summary, label) { cursor: pointer; }
 .column-menu { position: absolute; z-index: 4; top: calc(100% + 6px); right: 0; min-width: min(390px, calc(100vw - 33px)); max-height: 280px; overflow: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; background: var(--bg-surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 12px; box-shadow: var(--shadow-card); font-size: .79rem; }
 .column-menu label { display: flex; align-items: center; gap: 6px; }
 .column-menu input { accent-color: var(--accent-strong); }
@@ -166,8 +170,6 @@ function sort(id: string) {
 .metric-cell { min-width: 84px; font-size: .81rem; font-weight: 500; }
 .metric-cell.sorted-cell { color: var(--accent-strong); }
 .stat-table :is(th, td) small { display: block; font-size: .66rem; color: var(--text-secondary); font-weight: 500; margin-top: 2px; }
-.definitions dl { display: grid; grid-template-columns: minmax(110px, .4fr) 1fr; gap: 7px 12px; margin: 12px 0 0; font-size: .83rem; }
-.definitions dd { margin: 0; color: var(--text-secondary); }
 @media (max-width: 380px) {
   .filter-form .btn { padding-inline: 8px; }
 }
