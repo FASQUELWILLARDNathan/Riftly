@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Api, LeagueHub } from "~/api/esports";
-import { dateLabel, entityPath, fixturePath } from "~/utils/esports";
+import { dateLabel, entityPath } from "~/utils/esports";
 
 const route = useRoute();
 const filters = useEsportsFilters();
@@ -14,6 +14,29 @@ const { data, pending, error, refresh } = await useEsports<Api<LeagueHub>>(
   () => `/leagues/${encodeURIComponent(code.value)}`, () => filters.query(["season", "split", "phase"]),
 );
 const hub = computed(() => data.value?.data);
+const brackets = computed(() => hub.value?.brackets ?? []);
+const openBracket = computed(() => brackets.value.find((bracket) => bracket.phase === "playoffs")?.id ?? brackets.value[0]?.id);
+const bracketContexts = computed(() => {
+  const labels = new Map<string, LeagueHub["brackets"]>();
+  const contexts = new Map<string, string>();
+  for (const bracket of brackets.value) {
+    const same = labels.get(bracket.label) ?? [];
+    same.push(bracket);
+    labels.set(bracket.label, same);
+  }
+  for (const same of labels.values()) {
+    if (same.length < 2) continue;
+    same.forEach((bracket, index) => {
+      contexts.set(bracket.id, bracket.coverage === "list" && same.filter((item) => item.coverage === "list").length === 1
+        ? "Matchs sans relations" : `Tableau ${index + 1}`);
+    });
+  }
+  return contexts;
+});
+const showBrackets = computed(() => active.value === "overview" || active.value === "standings");
+const hasLiveUpdates = computed(() => showBrackets.value && Boolean(hub.value?.next.length
+  || brackets.value.some((bracket) => bracket.matches.some((match) => match.state === "live" || match.state === "upcoming"))));
+useMatchUpdates(refresh, hasLiveUpdates);
 useSeoMeta({ title: () => `${hub.value?.league.label ?? "Ligue"} · RiftData`, description: () => hub.value?.league.name ?? "Compétition League of Legends" });
 </script>
 
@@ -88,23 +111,10 @@ useSeoMeta({ title: () => `${hub.value?.league.label ?? "Ligue"} · RiftData`, d
       </section>
       <StatsBoard v-else-if="active === 'stats'" :league="code" :season="hub.season" />
 
-      <section v-if="(active === 'overview' || active === 'standings') && hub.brackets.length" class="league-groups">
+      <section v-if="showBrackets && brackets.length" class="league-groups">
         <div class="section-heading"><h2>Tableaux de compétition</h2><span class="caption">Liquipedia</span></div>
-        <details v-for="(bracket, index) in hub.brackets" :key="bracket.id" class="surface" :open="index === 0 || undefined">
-          <summary>{{ bracket.label }}</summary>
-          <div class="bracket" tabindex="0" :aria-label="`Bracket ${bracket.label}`">
-            <section v-for="round in bracket.rounds" :key="round.round">
-              <h3>Tour {{ round.round + 1 }}</h3>
-              <div v-for="match in round.matches" :key="match.id" class="bracket-match">
-                <MatchCard :match="match" />
-                <div v-if="match.previous.length" class="caption parent-links">
-                  Provenance
-                  <NuxtLink v-for="(previous, slot) in match.previous" :key="previous" class="text-link" :to="fixturePath(previous)">Série {{ slot + 1 }}</NuxtLink>
-                </div>
-              </div>
-            </section>
-          </div>
-        </details>
+        <TournamentBracket v-for="bracket in brackets" :key="bracket.id" :bracket="bracket"
+          :initially-open="bracket.id === openBracket" :context="bracketContexts.get(bracket.id)" />
       </section>
     </template>
   </div>
@@ -115,10 +125,5 @@ useSeoMeta({ title: () => `${hub.value?.league.label ?? "Ligue"} · RiftData`, d
 .league-heading { display: flex; align-items: center; gap: 16px; }
 .league-groups { display: grid; gap: 12px; }
 .league-groups .section-heading, .league-groups h3 { margin: 0 0 7px; }
-.league-groups summary { font-weight: 700; cursor: pointer; }
 .team-tile { display: flex; align-items: center; gap: 12px; }
-.bracket { display: flex; gap: 12px; overflow-x: auto; margin-top: 12px; padding: 3px 2px 6px; }
-.bracket section { min-width: 290px; }
-.bracket-match { padding: 0 0 7px; }
-.parent-links { margin: 3px 0 0; display: flex; gap: 6px; }
 </style>

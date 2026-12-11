@@ -1,4 +1,4 @@
-export function useMatchUpdates(refresh: () => unknown) {
+export function useMatchUpdates(refresh: () => unknown, enabled?: Readonly<Ref<boolean>>) {
   const config = useRuntimeConfig();
   let connection: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -9,27 +9,40 @@ export function useMatchUpdates(refresh: () => unknown) {
   function connect() {
     const url = new URL("/ws/matches", String(config.public.apiBase));
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    connection = new WebSocket(String(config.public.wsMatchesUrl || url.href));
-    connection.addEventListener("message", () => {
+    const socket = new WebSocket(String(config.public.wsMatchesUrl || url.href));
+    connection = socket;
+    socket.addEventListener("message", () => {
+      if (connection !== socket) return;
       if (update) clearTimeout(update);
       update = setTimeout(() => { if (mounted && document.visibilityState === "visible") void refresh(); }, 1000);
     });
-    connection.addEventListener("close", () => {
-      if (mounted) retry = setTimeout(connect, 30_000);
+    socket.addEventListener("close", () => {
+      if (mounted && connection === socket) retry = setTimeout(connect, 30_000);
     });
   }
 
-  onMounted(() => {
+  function start() {
     mounted = true;
     connect();
     timer = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 90_000);
-  });
+  }
 
-  onBeforeUnmount(() => {
+  function stop() {
     mounted = false;
     if (retry) clearTimeout(retry);
     if (update) clearTimeout(update);
     if (timer) clearInterval(timer);
     connection?.close();
+    connection = undefined;
+  }
+
+  let stopWatching: (() => void) | undefined;
+  onMounted(() => {
+    if (enabled) stopWatching = watch(enabled, (active) => active ? start() : stop(), { immediate: true });
+    else start();
+  });
+  onBeforeUnmount(() => {
+    stopWatching?.();
+    stop();
   });
 }

@@ -1,0 +1,33 @@
+{
+  "LEC26VsPOB": {
+    "page": "LEC/2026/Versus/Playoffs",
+    "source": "https://lolesports.com/en-GB/tournament/115548424304940735/stage/115548539106449223",
+    "losers": {
+      "R01-M001": "R01-M005",
+      "R01-M002": "R01-M005",
+      "R01-M003": "R01-M006",
+      "R01-M004": "R01-M006",
+      "R02-M001": "R02-M004",
+      "R02-M002": "R02-M003",
+      "R04-M001": "R04-M002"
+    }
+  },
+  "LEC26SpgPO": {
+    "page": "LEC/2026/Spring/Playoffs",
+    "source": "https://navi.gg/en/tournaments/lec-2026-spring/playoff",
+    "losers": {
+      "R01-M001": "R01-M004",
+      "R01-M002": "R01-M003",
+      "R03-M001": "R03-M002"
+    }
+  },
+  "LEC26SumPO": {
+    "page": "LEC/2026/Summer/Playoffs",
+    "source": "https://lolesports.com/en-US/tournament/115548681802226458/stage/115548681802750748",
+    "losers": {
+      "R01-M001": "R01-M003",
+      "R01-M002": "R01-M004",
+      "R03-M001": "R03-M002"
+    }
+  }
+}

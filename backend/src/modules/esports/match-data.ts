@@ -1,4 +1,5 @@
 import { competitionOf, textKey } from "./competitions";
+import { bracketData } from "./bracket-data";
 import type { Logos } from "../../lib/team-logos";
 
 export type JsonRecord = Record<string, unknown>;
@@ -144,6 +145,7 @@ export type Opponent = Logos & {
   name: string;
   score: number | null;
   status: string | null;
+  bye: boolean;
 };
 
 export type Fixture = ReturnType<typeof normalizeMatch>;
@@ -183,6 +185,7 @@ function opponentOf(value: unknown, resolve: ReturnType<typeof teamLookup>): Opp
     name: known ?? "À déterminer",
     score: nonNegative(opponent.score),
     status: text(opponent.status),
+    bye: /^bye$/i.test(name),
     logourl: team?.logourl ?? null,
     logodarkurl: team?.logodarkurl ?? null,
     textlesslogourl: team?.textlesslogourl ?? null,
@@ -194,7 +197,6 @@ export function normalizeMatch(row: MatchRow, resolve: ReturnType<typeof teamLoo
   const raw = array(row.opponents);
   const opponents = [opponentOf(raw[0], resolve), opponentOf(raw[1], resolve)] as const;
   const bracket = record(row.bracket);
-  const coordinates = record(bracket.coordinates);
   const competition = competitionOf({ ...row, bracketType: text(bracket.type) });
   const date = override ? override.startsAt : row.date;
   const midnight = !!date && (date.toISOString().slice(11, 19) === "00:00:00"
@@ -238,18 +240,14 @@ export function normalizeMatch(row: MatchRow, resolve: ReturnType<typeof teamLoo
     walkover,
     bestOf,
     tournament: text(row.tournament),
+    page: text(row.pagename),
     section: text(row.section),
     patch: text(row.patch),
     iconurl: url(row.iconurl),
     icondarkurl: url(row.icondarkurl),
     gameCount: row.gameCount,
     endedAt: knownDate(row.endedAt),
-    bracket: text(bracket.type) === "bracket" && row.match2bracketid ? {
-      id: row.match2bracketid,
-      round: number(coordinates.roundIndex) ?? 0,
-      order: number(coordinates.matchIndexInRound) ?? 0,
-      previous: [text(bracket.toupper), text(bracket.tolower)].filter((previous): previous is string => !!previous),
-    } : null,
+    bracket: bracketData(bracket, text(row.match2bracketid), text(row.match2id), text(row.pagename)),
   };
 }
 
@@ -353,7 +351,7 @@ export function calendarFixtures(matches: Fixture[]) {
       drawn: result.drawn, winner: reversed && result.winner !== null ? (result.winner === 0 ? 1 : 0) : result.winner,
       endedAt: result.endedAt, bestOf: result.bestOf ?? schedule.bestOf, gameCount: result.gameCount,
       dataId: result.id, roster: reversed ? [result.roster[1], result.roster[0]] : result.roster,
-      patch: result.patch ?? schedule.patch, bracket: result.bracket ?? schedule.bracket,
+      patch: result.patch ?? schedule.patch, bracket: result.bracket ?? schedule.bracket ?? stable.bracket,
     };
     fixtures.push(fixture);
     members.set(fixture.id, group);

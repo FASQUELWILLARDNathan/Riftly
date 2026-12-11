@@ -46,7 +46,7 @@ const needsChip = computed(() => loaded.value && theme.theme === "dark"
 
 <template>
   <div class="team-logo" :class="{ chip: needsChip }" :style="{ '--team-logo-size': `${size}px` }">
-    <span v-if="!loaded" class="placeholder font-display" aria-hidden="true">{{ initials }}</span>
+    <span v-if="!loaded" class="placeholder font-display" aria-hidden="true"><slot name="placeholder">{{ initials }}</slot></span>
     <img
       v-if="src"
       :key="src"

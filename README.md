@@ -174,6 +174,32 @@ Les lectures suivantes, hors réseau et rendu, ont pris 9 ms pour le calendrier
 LEC 2026, 11 ms pour son classement statistique joueur en cache et 80 ms pour
 la fiche G2. Une lecture SQL de 20 séries datées a utilisé l’index partiel LoL.
 
+### Tableaux de compétition
+
+L’API de la ligue reconstruit les tableaux lors de la lecture du catalogue. Les
+rounds, positions et relations proviennent de `matches.match2bracketdata`, et
+les identifiants de série proviennent de `match2id`. Pour les nouvelles
+importations, conservez le document JSON complet, notamment `lowerMatchIds`,
+`loweredges`, `upperMatchId`, `winnerto`, `loserto`, `thirdplace` et
+`bracketreset`. Les éditions déjà importées profitent de cette lecture dès le
+redémarrage de l’API. Aucune migration supplémentaire n’est nécessaire.
+
+Pour compléter un tableau historique, commencez par examiner son export
+Liquipedia. Si une descente est absente, vérifiez-la dans le tableau publié ou
+dans le règlement de l’organisateur. Le fichier
+`backend/src/modules/esports/bracket-links.json` accepte les compléments
+indexés par `match2bracketid`, avec la page exacte, l’URL de la source et les
+identifiants de match dans `losers`. Une destination explicite de l’export
+Liquipedia garde la priorité. Les identifiants introuvables restent signalés
+dans le tableau et les transferts documentés entre phases sont accessibles
+dans « Parcours et qualifications ».
+
+Pour vérifier l’import, ouvrez par exemple
+`/api/esports/leagues/lec?season=2026&split=summer&phase=playoffs` et examinez
+`data.brackets`. Un export ancien peut aussi contenir un créneau ou un
+participant provisoire. Pour actualiser le score, le statut et le champion,
+rafraîchissez les séries concernées avec l’export de données habituel.
+
 ### Modèle
 
 Le modèle retenu estime la victoire de série à partir de l’Elo des séries et

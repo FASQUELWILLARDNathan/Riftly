@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
+    "test": "node --import jiti/register --test tests/bracket-layout.test.ts",
     "preview": "nuxt preview",
     "generate": "nuxt generate"
   },

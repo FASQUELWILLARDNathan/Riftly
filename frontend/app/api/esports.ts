@@ -149,6 +149,35 @@ export interface Standing {
   gamesLost: number | null;
 }
 
+export type BracketLane = "upper" | "lower" | "single" | "final";
+export type BracketEdge = { from: string; to: string; outcome: "winner" | "loser" | "reset"; slot: 0 | 1 | null };
+export type BracketMatch = Fixture & {
+  label: string;
+  lane: BracketLane;
+  placement: "final" | "reset" | "third" | null;
+  round: number | null;
+  order: number | null;
+  byeSlots: number[];
+};
+
+export interface CompetitionBracket {
+  id: string;
+  sourceId: string | null;
+  tournamentId: string;
+  league: string;
+  season: number | null;
+  split: string | null;
+  phase: string | null;
+  tournament: string;
+  label: string;
+  champion: Opponent | null;
+  coverage: "graph" | "partial" | "list";
+  matches: BracketMatch[];
+  edges: BracketEdge[];
+  related: { from: { id: string; label: string }; to: { id: string; label: string }; outcome: "winner" | "loser" }[];
+  references: string[];
+}
+
 export interface LeagueHub {
   league: League;
   season: number | null;
@@ -158,7 +187,7 @@ export interface LeagueHub {
   results: Fixture[];
   matchCount: number;
   standings: { source: string; official: boolean; observedAt: string | null; groups: { label: string; rows: Standing[] }[] };
-  brackets: { id: string; label: string; rounds: { round: number; matches: (Fixture & { previous: string[] })[] }[] }[];
+  brackets: CompetitionBracket[];
 }
 
 export interface Forecast {

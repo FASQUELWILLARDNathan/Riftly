@@ -1,4 +1,5 @@
 import { prisma } from "../../lib/prisma";
+import { bracketsFor } from "./brackets";
 import { publicTeam } from "../../lib/team-logos";
 import { inScope, leagueDirectory, matchSummary, optionsFor, pageOf, type Scope } from "./calendar.service";
 import { leagueLabel, textKey } from "./competitions";
@@ -222,34 +223,6 @@ export async function comparison(type: "teams" | "players", first: string, secon
   return entries.every(Boolean) ? { entries, definitions: definitionsOf, scope } : null;
 }
 
-function bracketFor(matches: Fixture[], now: Date) {
-  const brackets = new Map<string, { id: string; label: string; items: ReturnType<typeof matchSummary>[]; rounds: number[] }>();
-  for (const match of matches) {
-    if (!match.bracket) continue;
-    const bracket = brackets.get(match.bracket.id) ?? { id: match.bracket.id,
-      label: match.section ?? match.phaseLabel ?? match.tournament ?? "Bracket", items: [], rounds: [] };
-    bracket.items.push(matchSummary(match, now));
-    bracket.rounds.push(match.bracket.round);
-    brackets.set(match.bracket.id, bracket);
-  }
-  return [...brackets.values()].map(({ id, label, items, rounds }) => {
-    const matchIds = new Set(items.map((item) => item.id));
-    const byId = new Map(matches.filter((match) => match.sourceId && matchIds.has(match.id)).map((match) => [match.sourceId, match.id]));
-    const byRound = new Map<number, typeof items>();
-    items.forEach((item, index) => {
-      const round = rounds[index];
-      const column = byRound.get(round) ?? [];
-      column.push(item);
-      byRound.set(round, column);
-    });
-    const bracketData = new Map(matches.filter((match) => matchIds.has(match.id)).map((match) => [match.id, match.bracket!]));
-    return { id, label, rounds: [...byRound].sort(([a], [b]) => a - b).map(([round, group]) => ({
-      round, matches: group.sort((a, b) => bracketData.get(a.id)!.order - bracketData.get(b.id)!.order)
-        .map((item) => ({ ...item, previous: bracketData.get(item.id)!.previous.flatMap((parent) => byId.get(parent) ?? []) })),
-    })) };
-  });
-}
-
 function standingsFor(matches: Fixture[]) {
   const groupRows = new Map<string, Map<string, { key: string; name: string; wins: number; losses: number; draws: number; gamesWon: number; gamesLost: number; gameScores: number }>>();
   for (const match of matches) {
@@ -302,6 +275,6 @@ export async function leagueHub(code: string, filters: Scope, now = new Date()) 
     results: matches.filter((match) => stateOf(match, now) === "finished").slice(0, 5).map((match) => matchSummary(match, now)),
     standings: official ? { source: official.source, official: true, observedAt: official.observedAt, groups: official.rows }
       : { source: "Liquipedia", official: false, observedAt: null, groups: standingsFor(matches) },
-    brackets: bracketFor(matches, now), matchCount: matches.length,
+    brackets: bracketsFor(matches, now), matchCount: matches.length,
   };
 }

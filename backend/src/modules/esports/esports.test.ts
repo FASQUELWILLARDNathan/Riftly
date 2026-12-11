@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { catalogue, invalidateCatalogue } from "./esports.repository";
 import { competitionOf } from "./competitions";
+import { bracketsFor } from "./brackets";
 import { buildRatings, forecast, ratingFor } from "./forecast";
 import { gamesOf } from "./games";
 import { calendarFixtures, dayOf, endOfDay, normalizeMatch, orientFor, stateOf, teamLookup, type MatchRow } from "./match-data";
@@ -22,6 +23,75 @@ function row(changes: Partial<MatchRow> = {}): MatchRow {
     opponents: [{ name: "Alpha", score: -1 }, { name: "Bravo", score: -1 }], ...changes,
   };
 }
+
+function bracketFixture(id: string, data: Record<string, unknown>, changes: Partial<MatchRow> = {}) {
+  return normalizeMatch(row({ objectname: id, match2id: id, match2bracketid: "draw",
+    pagename: "LEC/2026/Summer/Playoffs", section: "Playoffs", bracket: { type: "bracket", ...data }, ...changes }), resolve);
+}
+
+test("le tableau exploite les ports Liquipedia et distingue gagnant, perdant et équipes exemptes", () => {
+  const upper = bracketFixture("draw_R01-M001", { header: "!u2!1", loserto: "R02-M001", upperMatchId: "R03-M001" },
+    { winner: "1", opponents: [{ name: "Alpha" }, { name: "Bravo" }] });
+  const lower = bracketFixture("draw_R02-M001", { inheritedheader: "!l2!2", bracketsection: "lower",
+    coordinates: { roundIndex: 1, matchIndexInRound: 0 } },
+    { opponents: [{ name: "BYE" }, { name: "TBD" }] });
+  const final = bracketFixture("draw_R03-M001", { inheritedheader: "!u1!3", lowerMatchIds: [upper.id, lower.id],
+    loweredges: [{ lowerMatchIndex: 0, opponentIndex: 1 }, { lowerMatchIndex: 1, opponentIndex: 0 }] });
+  const [bracket] = bracketsFor([final, lower, upper], timestamp("2026-07-18T16:30:00Z"));
+  assert.deepEqual(bracket.edges, [
+    { from: upper.id, to: final.id, outcome: "winner", slot: 0 },
+    { from: lower.id, to: final.id, outcome: "winner", slot: 1 },
+    { from: upper.id, to: lower.id, outcome: "loser", slot: null },
+  ]);
+  assert.equal(bracket.matches.find((match) => match.id === lower.id)?.label, "Finale du tableau inférieur");
+  assert.deepEqual(bracket.matches.find((match) => match.id === lower.id)?.byeSlots, [0]);
+  assert.equal(bracket.matches.find((match) => match.id === lower.id)?.opponents[1].key, null);
+});
+
+test("le reset conditionnel et les perdants des demi-finales sont liés sans deviner le champion", () => {
+  const a = bracketFixture("a", { header: "!r2!x" });
+  const b = bracketFixture("b", { header: "!r2!x" });
+  const final = bracketFixture("f", { header: "!u1!x", toupper: a.id, tolower: b.id, thirdplace: "third", bracketreset: "reset" },
+    { winner: "1" });
+  const third = bracketFixture("third", { header: "!tp" });
+  const pending = bracketFixture("reset", {}, { date: null });
+  const [pendingBracket] = bracketsFor([a, b, final, third, pending], timestamp("2026-07-18T12:00:00Z"));
+  assert.equal(pendingBracket.champion, null);
+  assert.deepEqual(pendingBracket.edges.filter((edge) => edge.to === "third").map((edge) => edge.outcome), ["loser", "loser"]);
+  assert.deepEqual(pendingBracket.edges.find((edge) => edge.to === "reset"), { from: "f", to: "reset", outcome: "reset", slot: null });
+  const played = bracketFixture("reset", {}, { winner: "2", finished: true });
+  const [completed] = bracketsFor([a, b, final, third, played], timestamp("2026-07-18T20:00:00Z"));
+  assert.equal(completed.champion?.name, "Bravo");
+  assert.equal(completed.matches.find((match) => match.id === "reset")?.placement, "reset");
+});
+
+test("les splits restent distincts et les références absentes ne créent aucune liaison", () => {
+  const spring = bracketFixture("spring", { header: "!r2!x", upperMatchId: "R02-M001" },
+    { tournament: "LEC 2026 Spring", pagename: "LEC/2026/Spring/Playoffs" });
+  const summer = bracketFixture("draw_R02-M001", { header: "Final" }, { status: "live" });
+  const unattached = bracketFixture("other", { tolower: spring.id });
+  const [one, two] = bracketsFor([spring, summer, unattached], timestamp("2026-07-18T16:30:00Z"));
+  assert.notEqual(one.id, two.id);
+  assert.equal(one.label, "LEC 2026 Spring — Playoffs");
+  assert.equal(two.label, "LEC 2026 Summer — Playoffs");
+  assert.equal(one.coverage, "list");
+  assert.equal(two.coverage, "list");
+  assert.deepEqual(two.edges, []);
+  assert.equal(two.matches.find((match) => match.id === summer.id)?.state, "live");
+});
+
+test("un passage explicite d’une phase à l’autre reste consultable dans les deux tableaux", () => {
+  const qualifier = bracketFixture("play-in", { winnerto: "main_R01-M001", qualwin: "true" },
+    { pagename: "LEC/2026/Summer/Play-In", section: "Play-In" });
+  const playoffs = bracketFixture("main_R01-M001", { header: "Semifinals" }, { match2bracketid: "main" });
+  const [first, second] = bracketsFor([qualifier, playoffs], timestamp("2026-07-18T16:30:00Z"));
+  assert.equal(first.phase, "play-in");
+  assert.equal(second.phase, "playoffs");
+  assert.deepEqual(first.edges, []);
+  assert.deepEqual(second.edges, []);
+  assert.deepEqual(first.related.map(({ from, to, outcome }) => [from.id, to.id, outcome]), [[qualifier.id, playoffs.id, "winner"]]);
+  assert.deepEqual(first.related, second.related);
+});
 
 test("le catalogue relit les matchs modifiés et conserve les données des matchs inchangés", async (context) => {
   const first = { ...row({ objectname: "first", match2id: "first" }), revision: "1" };
