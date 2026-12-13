@@ -16,7 +16,12 @@ const statColumns = [
   { key: "kills", label: "Kills" }, { key: "deaths", label: "Morts" }, { key: "assists", label: "Assists" },
   { key: "gold", label: "Or" }, { key: "towers", label: "Tours" }, { key: "dragons", label: "Dragons" }, { key: "barons", label: "Barons" },
 ] as const;
-useSeoMeta({ title: () => `${title.value} · RiftData`, description: () => `Série, statistiques et confrontations de ${title.value}.`, ogType: "article" });
+useSeoMeta({
+  title: () => `${title.value}${match.value ? ` (${match.value.leagueLabel} LoL)` : " LoL"} : score et stats | RiftData`,
+  description: () => match.value
+    ? `Fiche de ${title.value} en ${match.value.leagueLabel} sur League of Legends. Retrouvez les compositions, les confrontations et les statistiques disponibles de la série.`
+    : "Consultez les séries professionnelles de League of Legends sur RiftData.",
+});
 </script>
 
 <template>

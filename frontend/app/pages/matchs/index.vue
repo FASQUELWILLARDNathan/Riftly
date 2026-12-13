@@ -1,5 +1,8 @@
 <script setup lang="ts">
-useSeoMeta({ title: "Calendrier des matchs · RiftData", description: "Calendrier, directs et résultats League of Legends esport par date, ligue et équipe." });
+useSeoMeta({
+  title: "Calendrier LoL Esports : horaires, directs et résultats | RiftData",
+  description: "Consultez les matchs de League of Legends aujourd’hui et à venir. Filtrez les horaires, les directs et les résultats par ligue, équipe ou date.",
+});
 </script>
 
 <template>
