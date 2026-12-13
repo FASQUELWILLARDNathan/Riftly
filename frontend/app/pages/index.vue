@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { Api, Dashboard } from "~/api/esports";
 import { dayLabel, entityPath } from "~/utils/esports";
+import { canonicalUrl } from "#shared/utils/seo";
 
-const site = useRuntimeConfig().public.siteUrl;
 const { data, status, error, refresh } = await useEsports<Api<Dashboard>>("/home");
 useMatchUpdates(refresh);
 const home = computed(() => data.value?.data);
@@ -14,8 +14,19 @@ const featured = computed(() => {
 const otherLive = computed(() => home.value?.live.filter((match) => match.id !== featured.value?.id) ?? []);
 const dateLink = (day: string, state: string) => ({ path: "/matchs", query: { from: day, to: day, status: state } });
 
-useSeoMeta({ title: "RiftData · Calendrier et statistiques LoL esport", description: "Suivez les matchs, les ligues et les statistiques de League of Legends esport.", ogType: "website", ogUrl: site });
-useHead({ link: [{ rel: "canonical", href: site }] });
+useSeoMeta({
+  title: "LoL Esports : calendrier, résultats et statistiques | RiftData",
+  description: "Suivez les matchs professionnels de League of Legends : horaires, résultats, statistiques et pronostics pour le LEC, le LCK, le LPL, les Worlds, le MSI et le First Stand.",
+});
+useHead({
+  script: [{ type: "application/ld+json", textContent: JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "RiftData",
+    url: canonicalUrl("/"),
+    inLanguage: "fr",
+  }) }],
+});
 </script>
 
 <template>
@@ -27,6 +38,7 @@ useHead({ link: [{ rel: "canonical", href: site }] });
         <NuxtLink class="btn-primary calendar-link" to="/matchs">Calendrier <span aria-hidden="true">→</span></NuxtLink>
       </div>
     </header>
+    <p class="caption">Le calendrier de League of Legends esport, des ligues régionales aux tournois internationaux. Consultez les scores, les statistiques et les <NuxtLink class="text-link" to="/predictions">pronostics des matchs LoL</NuxtLink>.</p>
 
     <DataState v-if="error" error message="L’agenda est momentanément indisponible." @retry="refresh()" />
     <DataState v-else-if="status === 'pending' && !home" loading message="Chargement de l’agenda…" />
