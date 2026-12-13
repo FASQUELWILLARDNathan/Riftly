@@ -4,7 +4,10 @@ import { entityPath } from "~/utils/esports";
 
 const { data, pending, error, refresh } = await useEsports<Api<League[]>>("/leagues");
 const groups = [{ kind: "regional", label: "Ligues régionales" }, { kind: "international", label: "Tournois internationaux" }];
-useSeoMeta({ title: "Ligues et compétitions · RiftData", description: "Calendriers, résultats et statistiques des ligues et tournois de League of Legends." });
+useSeoMeta({
+  title: "Ligues et tournois LoL Esports : LEC, LCK, LPL et Worlds | RiftData",
+  description: "Explorez les ligues et tournois de League of Legends : LEC, LCK, LPL, LCS, CBLOL, LCP, Worlds, MSI et First Stand. Retrouvez leurs calendriers, scores et statistiques.",
+});
 </script>
 
 <template>
