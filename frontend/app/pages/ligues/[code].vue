@@ -37,7 +37,15 @@ const showBrackets = computed(() => active.value === "overview" || active.value 
 const hasLiveUpdates = computed(() => showBrackets.value && Boolean(hub.value?.next.length
   || brackets.value.some((bracket) => bracket.matches.some((match) => match.state === "live" || match.state === "upcoming"))));
 useMatchUpdates(refresh, hasLiveUpdates);
-useSeoMeta({ title: () => `${hub.value?.league.label ?? "Ligue"} · RiftData`, description: () => hub.value?.league.name ?? "Compétition League of Legends" });
+const competition = computed(() => {
+  const league = hub.value?.league;
+  if (!league) return "Compétition LoL";
+  return [league.label, hub.value?.season].filter(Boolean).join(" ");
+});
+useSeoMeta({
+  title: () => `${competition.value} LoL : calendrier, résultats et classement | RiftData`,
+  description: () => `Suivez ${competition.value} sur RiftData : calendrier des matchs de League of Legends, horaires, scores, classement et statistiques des équipes.`,
+});
 </script>
 
 <template>
@@ -66,6 +74,7 @@ useSeoMeta({ title: () => `${hub.value?.league.label ?? "Ligue"} · RiftData`, d
         </NuxtLink>
       </nav>
       <template v-if="active === 'overview'">
+        <p class="caption">Retrouvez les prochains matchs de {{ competition }}, les résultats des séries et les liens vers le classement, les équipes et leurs statistiques.</p>
         <div class="split-grid">
           <section>
             <div class="section-heading"><h2>À l’affiche</h2><NuxtLink class="text-link" :to="filters.to({ tab: 'calendar' })">Calendrier →</NuxtLink></div>

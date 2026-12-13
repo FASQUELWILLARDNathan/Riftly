@@ -61,7 +61,12 @@ async function toggleFavorite() {
   }
 }
 
-useSeoMeta({ title: () => `${team.value?.name ?? "Équipe"} · RiftData`, description: () => team.value ? `Effectif, résultats et statistiques de ${team.value.name}.` : "Équipe League of Legends." });
+useSeoMeta({
+  title: () => `${team.value?.name ?? "Équipe"} LoL : effectif, résultats et stats | RiftData`,
+  description: () => team.value
+    ? `Suivez ${team.value.name} en League of Legends esport : effectif, calendrier des matchs, résultats et statistiques par saison.`
+    : "Retrouvez les équipes professionnelles de League of Legends sur RiftData.",
+});
 </script>
 
 <template>

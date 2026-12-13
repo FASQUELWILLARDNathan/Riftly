@@ -1,4 +1,5 @@
 import process from "node:process";
+import { siteOrigin } from "./shared/utils/seo";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -15,18 +16,26 @@ export default defineNuxtConfig({
     ssr: { noExternal: ["pinia"] },
   },
   site: {
-    url: required("NUXT_PUBLIC_SITE_URL"),
+    url: siteOrigin,
     name: "RiftData",
+    defaultLocale: "fr",
   },
   sitemap: {
-    exclude: ["/connexion"],
+    exclude: ["/connexion", "/profil", "/profil/**"],
+    sources: ["/api/_sitemap/urls"],
     experimentalCompression: true,
+  },
+  routeRules: {
+    // Keep the search origin consistent with the sitemap during the domain migration.
+    "/**": { site: { url: siteOrigin } },
+    "/connexion": { headers: { "X-Robots-Tag": "noindex" } },
+    "/profil": { headers: { "X-Robots-Tag": "noindex" } },
+    "/profil/**": { headers: { "X-Robots-Tag": "noindex" } },
   },
   css: ["~/styles/tokens.css", "~/styles/esports.css"],
   runtimeConfig: {
     public: {
       apiBase: required("NUXT_PUBLIC_API_BASE"),
-      siteUrl: required("NUXT_PUBLIC_SITE_URL"),
       wsMatchesUrl: "",
     },
   },

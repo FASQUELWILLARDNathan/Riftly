@@ -17,7 +17,12 @@ const championUsage = computed(() => (profile.value?.champions ?? []).slice(0, 5
   label, value: games, detail: `${wins} V · ${losses} D`,
 })));
 const core = ["games", "winRate", "kda", "csMin"];
-useSeoMeta({ title: () => `${player.value?.name ?? "Joueur"} · RiftData`, description: () => player.value ? `Parcours, champions et statistiques en partie de ${player.value.name}.` : "Joueur League of Legends." });
+useSeoMeta({
+  title: () => `${player.value?.name ?? "Joueur"} LoL : équipe, champions et stats | RiftData`,
+  description: () => player.value
+    ? `Découvrez le parcours de ${player.value.name} en League of Legends esport, ses champions les plus joués et ses statistiques en compétition.`
+    : "Retrouvez les joueurs professionnels de League of Legends sur RiftData.",
+});
 </script>
 
 <template>
