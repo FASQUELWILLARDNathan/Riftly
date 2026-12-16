@@ -3,7 +3,7 @@ import jwt, { SignOptions } from "jsonwebtoken";
 import { randomBytes } from "crypto";
 import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
-import { userIdentitySelect } from "../../lib/user";
+import { userIdentity, userIdentitySelect } from "../../lib/user";
 
 export async function register(email: string, username: string, password: string) {
   const existing = await prisma.user.findFirst({ where: { OR: [{ email }, { username }] } });
@@ -17,7 +17,7 @@ export async function register(email: string, username: string, password: string
     select: userIdentitySelect,
   });
 
-  return { user, token: await createSessionToken(user.id) };
+  return { user: userIdentity(user), token: await createSessionToken(user.id) };
 }
 
 export async function login(email: string, password: string) {
@@ -33,7 +33,7 @@ export async function login(email: string, password: string) {
   }
 
   return {
-    user,
+    user: userIdentity(user),
     token: await createSessionToken(user.id),
   };
 }

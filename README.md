@@ -144,7 +144,9 @@ les favoris actuellement enregistrés par jour UTC sur 7, 30 ou 90 jours.
 Les sessions valides ne correspondent pas à une mesure de présence en direct.
 
 La commande d’activation sert au premier administrateur. Les suivants sont
-nommés dans l’onglet **Comptes**. Chaque changement de rôle et chaque révocation
+nommés dans l’onglet **Comptes**. La migration ajoute les tables des rôles et du
+journal. Le rôle PostgreSQL de déploiement doit disposer des droits `CREATE`
+sur le schéma et `REFERENCES` sur `web_users.id`. Chaque changement de rôle et chaque révocation
 de sessions demandent le mot de passe de l’administrateur qui effectue l’action.
 Un changement de rôle ferme les sessions du compte concerné. Le journal d’audit
 enregistre l’auteur, le compte concerné, l’heure et le résultat. Les nouvelles

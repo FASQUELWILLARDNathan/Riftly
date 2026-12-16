@@ -1,7 +1,7 @@
 import { Prisma, UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma";
-import { userIdentitySelect } from "../../lib/user";
+import { adminMembershipSelect, userIdentity, userIdentitySelect } from "../../lib/user";
 
 const pageSize = 12;
 const dayMs = 86_400_000;
@@ -21,7 +21,7 @@ export async function getOverview(days: number) {
   const firstDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - (days - 1) * dayMs);
   const [accounts, administrators, connectedAccounts, predictions, favorites, events] = await prisma.$transaction([
     prisma.user.count(),
-    prisma.user.count({ where: { role: "ADMIN" } }),
+    prisma.adminMembership.count(),
     prisma.user.count({ where: { sessions: { some: activeSessions(now) } } }),
     prisma.webPrediction.count(),
     prisma.favorite.count(),
@@ -61,7 +61,7 @@ export async function listAccounts(query: { q: string; role?: UserRole; page: nu
   const term = query.q.replace(/[\\%_]/g, "\\$&");
   const contains = { contains: term, mode: "insensitive" } as const;
   const where: Prisma.UserWhereInput = {
-    role: query.role,
+    adminMembership: query.role === "ADMIN" ? { isNot: null } : query.role === "MEMBER" ? { is: null } : undefined,
     OR: term ? [{ username: contains }, { email: contains }] : undefined,
   };
   const now = new Date();
@@ -78,7 +78,7 @@ export async function listAccounts(query: { q: string; role?: UserRole; page: nu
         _count: { select: { sessions: { where: activeSessions(now) }, predictions: true, favorites: true } },
       },
     });
-    return { items, total, page, pageSize };
+    return { items: items.map(({ _count, ...account }) => ({ ...userIdentity(account), _count })), total, page, pageSize };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
@@ -116,7 +116,8 @@ async function changeRole(
   role: UserRole,
   actor: { id: string; username: string } | null,
 ) {
-  await tx.user.update({ where: { id: target.id }, data: { role } });
+  if (role === "ADMIN") await tx.adminMembership.create({ data: { userId: target.id } });
+  else await tx.adminMembership.delete({ where: { userId: target.id } });
   const revokedSessions = await revokeSessions(tx, target.id);
   await tx.adminAuditLog.create({ data: {
     action: "ROLE_CHANGED", actorId: actor?.id, actorName: actor?.username, targetId: target.id,
@@ -128,12 +129,12 @@ async function changeRole(
 export async function bootstrapAdmin(email: string) {
   return prisma.$transaction(async (tx) => {
     await lockAdminChanges(tx);
-    if (await tx.user.findFirst({ where: { role: "ADMIN" }, select: { id: true } })) {
+    if (await tx.adminMembership.findFirst({ select: { userId: true } })) {
       throw httpError(409, "Un administrateur existe déjà. Utilisez l’espace d’administration pour gérer les rôles.");
     }
     const target = await tx.user.findUnique({ where: { email }, select: userIdentitySelect });
     if (!target) throw httpError(404, "Créez d’abord le compte à promouvoir ou vérifiez son adresse e-mail.");
-    await changeRole(tx, target, "ADMIN", null);
+    await changeRole(tx, userIdentity(target), "ADMIN", null);
     return target.username;
   });
 }
@@ -151,15 +152,16 @@ export async function applyAccountAction(actorId: string, sessionId: string, tar
     await lockAdminChanges(tx);
     const session = await tx.session.findFirst({
       where: { sid: sessionId, userId: actorId, ...activeSessions(new Date()) },
-      select: { user: { select: { id: true, username: true, role: true, passwordHash: true } } },
+      select: { user: { select: { id: true, username: true, adminMembership: adminMembershipSelect, passwordHash: true } } },
     });
     if (!session || session.user.passwordHash !== credentials.passwordHash) {
       throw httpError(401, "Session expirée. Reconnectez-vous.");
     }
     const actor = session.user;
-    if (actor.role !== "ADMIN") throw httpError(403, "Accès réservé à l’administration.");
-    const target = await tx.user.findUnique({ where: { id: targetId }, select: userIdentitySelect });
-    if (!target) throw httpError(404, "Compte introuvable.");
+    if (!actor.adminMembership) throw httpError(403, "Accès réservé à l’administration.");
+    const account = await tx.user.findUnique({ where: { id: targetId }, select: userIdentitySelect });
+    if (!account) throw httpError(404, "Compte introuvable.");
+    const target = userIdentity(account);
 
     if (action.type === "change-role") {
       if (target.role === action.role) throw httpError(409, "Ce compte possède déjà ce rôle.");

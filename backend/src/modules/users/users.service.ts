@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma";
-import { userIdentitySelect } from "../../lib/user";
+import { userIdentity, userIdentitySelect } from "../../lib/user";
 import { publicTeam } from "../../lib/team-logos";
 import { revokeUserSessions } from "../auth/auth.service";
 
@@ -26,7 +26,7 @@ export async function getProfile(userId: string) {
   const correct = settled.filter((p) => p.predictedWinner === Number(p.match.winner)).length;
 
   return {
-    ...user,
+    ...userIdentity(user),
     favoriteTeams: favorites.map((f) => publicTeam({
       pageid: f.team.pageid,
       name: f.team.name,
@@ -72,11 +72,12 @@ export async function updateProfile(userId: string, data: { username?: string; e
     }
   }
 
-  return prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: userId },
     data,
     select: userIdentitySelect,
   });
+  return userIdentity(updated);
 }
 
 export async function changePassword(userId: string, currentPassword: string, newPassword: string) {

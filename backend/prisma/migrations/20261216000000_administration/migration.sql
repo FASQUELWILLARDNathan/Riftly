@@ -3,7 +3,12 @@ BEGIN;
 CREATE TYPE "UserRole" AS ENUM ('MEMBER', 'ADMIN');
 CREATE TYPE "AdminAction" AS ENUM ('ROLE_CHANGED', 'SESSIONS_REVOKED');
 
-ALTER TABLE "web_users" ADD COLUMN "role" "UserRole" NOT NULL DEFAULT 'MEMBER';
+CREATE TABLE "admin_memberships" (
+    "user_id" TEXT NOT NULL,
+    CONSTRAINT "admin_memberships_pkey" PRIMARY KEY ("user_id"),
+    CONSTRAINT "admin_memberships_user_id_fkey" FOREIGN KEY ("user_id")
+        REFERENCES "web_users"("id") ON DELETE CASCADE ON UPDATE NO ACTION
+);
 
 CREATE TABLE "admin_audit_log" (
     "id" TEXT NOT NULL,
@@ -21,8 +26,5 @@ CREATE TABLE "admin_audit_log" (
 );
 
 CREATE INDEX "admin_audit_log_created_at_id_idx" ON "admin_audit_log"("created_at", "id");
-CREATE INDEX "web_users_created_at_idx" ON "web_users"("created_at");
-CREATE INDEX "web_predictions_created_at_idx" ON "web_predictions"("created_at");
-CREATE INDEX "web_favorites_created_at_idx" ON "web_favorites"("created_at");
 
 COMMIT;

@@ -1,14 +1,13 @@
 import { Request, Response, NextFunction } from "express";
-import { Prisma } from "@prisma/client";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 import { prisma } from "../lib/prisma";
-import { userIdentitySelect } from "../lib/user";
+import { UserIdentity, userIdentity, userIdentitySelect } from "../lib/user";
 
 export interface AuthenticatedRequest extends Request {
   userId?: string;
   sessionId?: string;
-  user?: Prisma.UserGetPayload<{ select: typeof userIdentitySelect }>;
+  user?: UserIdentity;
 }
 
 function getCookie(req: Request, name: string): string | undefined {
@@ -49,7 +48,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     }
     req.userId = payload.sub;
     req.sessionId = payload.sid;
-    req.user = session.user;
+    req.user = userIdentity(session.user);
   } catch (error) {
     return next(error);
   }
