@@ -44,7 +44,7 @@ async function submitProfile() {
   profileError.value = null;
   try {
     const { data } = await api.users.updateProfile({ username: username.value, email: email.value });
-    auth.setUser({ id: data.id, username: data.username, email: data.email });
+    auth.setUser(data);
     profileMessage.value = "Profil mis à jour.";
   } catch (e: any) {
     profileError.value = e.message;

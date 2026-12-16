@@ -1,6 +1,7 @@
 import { Router } from "express";
 import * as authController from "./auth.controller";
 import { issueCsrfToken } from "../../middlewares/csrf";
+import { AuthenticatedRequest, requireAuth } from "../../middlewares/auth";
 import rateLimit from "express-rate-limit";
 
 const router = Router();
@@ -22,6 +23,7 @@ const registerLimiter = rateLimit({
 });
 
 router.get("/csrf", issueCsrfToken);
+router.get("/session", requireAuth, (req: AuthenticatedRequest, res) => res.json({ data: req.user }));
 router.post("/register", registerLimiter, authController.postRegister);
 router.post("/login", loginLimiter, authController.postLogin);
 router.post("/logout", authController.postLogout);

@@ -180,6 +180,7 @@ model Favorite {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([userId, teamId])
+  @@index([createdAt])
   @@map("web_favorites")
 }
 
@@ -193,7 +194,18 @@ model WebPrediction {
   user            User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([userId, matchObjectId])
+  @@index([createdAt])
   @@map("web_predictions")
+}
+
+enum UserRole {
+  MEMBER
+  ADMIN
+}
+
+enum AdminAction {
+  ROLE_CHANGED
+  SESSIONS_REVOKED
 }
 
 model User {
@@ -201,12 +213,30 @@ model User {
   email        String          @unique
   username     String          @unique
   passwordHash String          @map("password_hash")
+  role         UserRole        @default(MEMBER)
   createdAt    DateTime        @default(now()) @map("created_at")
   favorites    Favorite[]
   predictions  WebPrediction[]
   sessions     Session[]
 
+  @@index([createdAt])
   @@map("web_users")
+}
+
+model AdminAuditLog {
+  id              String      @id @default(cuid())
+  action          AdminAction
+  actorId         String?     @map("actor_id")
+  actorName       String?     @map("actor_name")
+  targetId        String      @map("target_id")
+  targetName      String      @map("target_name")
+  previousRole    UserRole?   @map("previous_role")
+  newRole         UserRole?   @map("new_role")
+  revokedSessions Int         @map("revoked_sessions")
+  createdAt       DateTime    @default(now()) @map("created_at")
+
+  @@index([createdAt, id])
+  @@map("admin_audit_log")
 }
 
 model Session {

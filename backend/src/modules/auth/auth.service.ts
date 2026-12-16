@@ -3,6 +3,7 @@ import jwt, { SignOptions } from "jsonwebtoken";
 import { randomBytes } from "crypto";
 import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
+import { userIdentitySelect } from "../../lib/user";
 
 export async function register(email: string, username: string, password: string) {
   const existing = await prisma.user.findFirst({ where: { OR: [{ email }, { username }] } });
@@ -13,25 +14,26 @@ export async function register(email: string, username: string, password: string
   const passwordHash = await bcrypt.hash(password, 10);
   const user = await prisma.user.create({
     data: { email, username, passwordHash },
-    select: { id: true, email: true, username: true, createdAt: true },
+    select: userIdentitySelect,
   });
 
   return { user, token: await createSessionToken(user.id) };
 }
 
 export async function login(email: string, password: string) {
-  const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) {
+  const account = await prisma.user.findUnique({ where: { email }, select: { ...userIdentitySelect, passwordHash: true } });
+  if (!account) {
     throw Object.assign(new Error("Identifiants invalides"), { statusCode: 401 });
   }
 
-  const valid = await bcrypt.compare(password, user.passwordHash);
+  const { passwordHash, ...user } = account;
+  const valid = await bcrypt.compare(password, passwordHash);
   if (!valid) {
     throw Object.assign(new Error("Identifiants invalides"), { statusCode: 401 });
   }
 
   return {
-    user: { id: user.id, email: user.email, username: user.username, createdAt: user.createdAt },
+    user,
     token: await createSessionToken(user.id),
   };
 }

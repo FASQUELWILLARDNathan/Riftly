@@ -123,6 +123,33 @@ npm run build     # Build the production application
 npm run preview   # Preview the production build
 ```
 
+## Administration RiftData
+
+Déployez la migration et l’application via le workflow habituel. Pour un
+démarrage manuel, exécutez `npm run prisma:migrate:deploy`,
+`npm run prisma:generate` et `npm run build` depuis `backend/`.
+
+Créez un compte via l’inscription, puis activez le premier administrateur avec
+la connexion PostgreSQL de l’instance concernée. Exécutez la commande sur le
+serveur depuis `backend/` et remplacez l’adresse par celle du compte existant.
+
+```bash
+npm run admin:bootstrap -- votre-adresse@exemple.fr
+```
+
+Reconnectez-vous et choisissez **Administration** dans le menu du compte.
+Le tableau de bord `/admin` affiche les comptes, les sessions valides, les
+pronostics web et les favoris. Le graphique agrège les inscriptions, les pronostics et
+les favoris actuellement enregistrés par jour UTC sur 7, 30 ou 90 jours.
+Les sessions valides ne correspondent pas à une mesure de présence en direct.
+
+La commande d’activation sert au premier administrateur. Les suivants sont
+nommés dans l’onglet **Comptes**. Chaque changement de rôle et chaque révocation
+de sessions demandent le mot de passe de l’administrateur qui effectue l’action.
+Un changement de rôle ferme les sessions du compte concerné. Le journal d’audit
+enregistre l’auteur, le compte concerné, l’heure et le résultat. Les nouvelles
+inscriptions reçoivent le rôle membre.
+
 ## Status
 
 Riftly is actively being developed. The current focus is building a polished

@@ -46,6 +46,9 @@ onUnmounted(() => document.removeEventListener("click", handleClickOutside));
         <NuxtLink to="/profil/parametres" class="item" @click="close">
           <span class="icon">⚙️</span> Gestion du profil
         </NuxtLink>
+        <NuxtLink v-if="auth.isAdmin" to="/admin" class="item" @click="close">
+          <span class="icon" aria-hidden="true">▤</span> Administration
+        </NuxtLink>
         <div class="divider"></div>
         <button class="item danger" @click="logout">
           <span class="icon">↪</span> Déconnexion

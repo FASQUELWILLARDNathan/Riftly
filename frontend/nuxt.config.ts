@@ -21,7 +21,7 @@ export default defineNuxtConfig({
     defaultLocale: "fr",
   },
   sitemap: {
-    exclude: ["/connexion", "/profil", "/profil/**"],
+    exclude: ["/connexion", "/profil", "/profil/**", "/admin"],
     sources: ["/api/_sitemap/urls"],
     experimentalCompression: true,
   },
@@ -31,6 +31,7 @@ export default defineNuxtConfig({
     "/connexion": { headers: { "X-Robots-Tag": "noindex" } },
     "/profil": { headers: { "X-Robots-Tag": "noindex" } },
     "/profil/**": { headers: { "X-Robots-Tag": "noindex" } },
+    "/admin": { ssr: false, headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } },
   },
   css: ["~/styles/tokens.css", "~/styles/esports.css"],
   runtimeConfig: {

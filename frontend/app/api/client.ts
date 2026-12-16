@@ -56,7 +56,7 @@ export function proxiedAssetUrl(url: string | null | undefined): string | null {
   return url?.startsWith("/api/assets/") ? assetUrl(url) : null;
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
   const isMutatingRequest = !["GET", "HEAD", "OPTIONS"].includes(method);
   const headers = new Headers(options.headers);
@@ -66,12 +66,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers.set("X-CSRF-Token", await getCsrfToken());
   }
 
-  const res = await fetch(`${getApiUrl()}${path}`, {
+  const send = () => fetch(`${getApiUrl()}${path}`, {
     ...options,
     credentials: "include", // envoie/reçoit le cookie httpOnly de session
     headers,
   });
 
+  let res = await send();
+  if (isMutatingRequest && res.status === 403) {
+    const body = await res.clone().json().catch(() => ({}));
+    if (["Protection CSRF requise", "Protection CSRF invalide"].includes(body.error)) {
+      headers.set("X-CSRF-Token", await getCsrfToken(true));
+      res = await send();
+    }
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new ApiError(body.error ?? `Erreur API (${res.status})`, res.status);
@@ -113,6 +121,16 @@ export interface MatchSummary {
   teamLogos?: TeamLogoInfo[];
 }
 
+export type UserRole = "MEMBER" | "ADMIN";
+
+export interface SessionUser {
+  id: string;
+  username: string;
+  email: string;
+  createdAt: string;
+  role: UserRole;
+}
+
 export const api = {
   matches: {
     list: (status: "live" | "upcoming" | "finished", params: { team?: string; region?: string } = {}) => {
@@ -139,14 +157,15 @@ export const api = {
       request<{ data: { predictedWinner: number } | null }>(`/predictions/${encodeURIComponent(matchId)}/vote`),
   },
   auth: {
+    session: () => request<{ data: SessionUser }>("/auth/session"),
     login: async (email: string, password: string) => {
-      return request<{ data: { user: any } }>(`/auth/login`, {
+      return request<{ data: { user: SessionUser } }>(`/auth/login`, {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
     },
     register: async (email: string, username: string, password: string) => {
-      return request<{ data: { user: any } }>(`/auth/register`, {
+      return request<{ data: { user: SessionUser } }>(`/auth/register`, {
         method: "POST",
         body: JSON.stringify({ email, username, password }),
       });
@@ -164,7 +183,7 @@ export const api = {
     removeFavorite: (teamId: number) => request<void>(`/users/me/favorites/${teamId}`, { method: "DELETE" }),
     me: () => request<{ data: any }>(`/users/me`),
     updateProfile: (data: { username?: string; email?: string }) =>
-      request<{ data: any }>(`/users/me`, { method: "PATCH", body: JSON.stringify(data) }),
+      request<{ data: SessionUser }>(`/users/me`, { method: "PATCH", body: JSON.stringify(data) }),
     changePassword: (currentPassword: string, newPassword: string) =>
       request<void>(`/users/me/password`, {
         method: "POST",

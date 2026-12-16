@@ -12,6 +12,7 @@
     "start": "node dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
+    "admin:bootstrap": "node dist/scripts/bootstrap-admin.js",
     "prisma:pull": "prisma db pull",
     "prisma:studio": "prisma studio"
   },

@@ -1,12 +1,13 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma";
+import { userIdentitySelect } from "../../lib/user";
 import { publicTeam } from "../../lib/team-logos";
 import { revokeUserSessions } from "../auth/auth.service";
 
 export async function getProfile(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, username: true, createdAt: true },
+    select: userIdentitySelect,
   });
   if (!user) return null;
 
@@ -74,7 +75,7 @@ export async function updateProfile(userId: string, data: { username?: string; e
   return prisma.user.update({
     where: { id: userId },
     data,
-    select: { id: true, email: true, username: true, createdAt: true },
+    select: userIdentitySelect,
   });
 }
 

@@ -37,7 +37,7 @@ async function submit() {
     } else {
       await auth.register(email.value, username.value, password.value);
     }
-    await router.push("/");
+    await router.push(auth.isAdmin && route.query.redirect === "/admin" ? "/admin" : "/");
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 401) {
       error.value = "Email ou mot de passe incorrect.";
